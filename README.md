@@ -16,7 +16,7 @@ App riêng, tách biệt hoàn toàn với CRM.
 - **Phân quyền**: Chủ / Quản lý đủ quyền. Từng Nhân viên được chọn: phạm vi hội thoại (tất cả / của mình + chưa giao / chỉ của mình), xem SĐT, lên đơn, giao việc, ẩn bình luận, xem báo cáo, xem/sửa/nhập/xuất khách. Phạm vi, lên đơn, giao việc, khách hàng được chặn ở cơ sở dữ liệu (RLS); ẩn SĐT là che trên màn hình. Nhân viên không bao giờ xóa được tin nhắn hay gỡ kênh.
 - **Tải hội thoại cũ**: Cài đặt → kênh → *⟲ Tải hội thoại cũ* kéo các cuộc trò chuyện có trước lúc kết nối (Fanpage, Instagram, Zalo OA) vào app.
 - **Dùng trên điện thoại**: giao diện tự co giãn; cài như app qua *Thêm vào màn hình chính*.
-- **Báo cáo** theo kênh và nhân viên.
+- **Báo cáo** theo kênh và nhân viên, kèm **chăm khách & trễ khách** từng nhân viên: tin đã gửi, phản hồi trung bình, số lượt trả lời trễ (mặc định quá 15 phút, đổi được), khách đang chờ, lần chăm sóc, quá hẹn chăm sóc, khách lâu chưa liên hệ.
 
 ## Cấu trúc
 - `docs/` – giao diện web (JavaScript thuần, không cần build), GitHub Pages chạy thẳng thư mục này. Sửa `docs/config.js` cho đúng dự án.
@@ -34,7 +34,7 @@ Bảo mật: mã truy cập Fanpage/Zalo nằm ở bảng `secrets`, trình duy�
 
 ### 1. Supabase
 1. supabase.com → New project (vùng Singapore). Ghi lại **Project ref** (phần đầu của `https://<ref>.supabase.co`).
-2. Chạy lần lượt `supabase/migrations/001_init.sql` rồi `002_customers_perms.sql` (SQL Editor, hoặc `supabase db push`).
+2. Chạy lần lượt `supabase/migrations/001_init.sql` rồi `002_customers_perms.sql`, `003_staff_report.sql` (SQL Editor, hoặc `supabase db push`).
 3. Authentication → Sign In / Providers → tắt **Allow new users to sign up**.
 4. Triển khai máy chủ: `supabase functions deploy inbox --no-verify-jwt --project-ref <ref>`
 5. Đặt biến bí mật cho máy chủ (Edge Functions → Secrets, hoặc `supabase secrets set`):

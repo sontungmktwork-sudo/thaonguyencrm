@@ -442,6 +442,12 @@ export function makeHandler({ createClient, env }) {
       const patch = { name: String(name || old.name).trim(), role: r, active: active !== false };
       if (perms) patch.perms = cleanPerms(perms);
       must(await db.from('staff').update(patch).eq('username', u));
+      // Khóa tài khoản → bỏ khỏi vòng tự chia hội thoại
+      if (patch.active === false) {
+        const cfg = (await db.from('settings').select('value').eq('key', 'inbox').maybeSingle()).data;
+        const v = (cfg && cfg.value) || {};
+        if ((v.agents || []).includes(u)) await db.from('settings').update({ value: { ...v, agents: v.agents.filter(x => x !== u) } }).eq('key', 'inbox');
+      }
       return { ok: true };
     },
     // ----- Tải hội thoại cũ (trước lúc kết nối) -----

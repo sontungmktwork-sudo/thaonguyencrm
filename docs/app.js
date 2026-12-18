@@ -622,7 +622,7 @@ function renderCustomers() {
       ${can('custImport') && zch.length ? `<button class="btn zabtn" id="cuzalo">${platBadge('zalo')} Lấy từ Zalo OA</button>` : ''}
       <button class="btn" id="cusync" title="Gom khách từ các hội thoại và cập nhật số đơn">⟳ Cập nhật từ hội thoại</button>
       ${can('custExport') && can('phone') ? `<button class="btn" id="cuexp">⬇ Xuất file</button>` : ''}
-      ${isAdmin() ? `<button class="btn" id="cucfg" title="Cài đặt chăm sóc">⚙</button>` : ''}
+      ${isAdmin() ? `<button class="btn" id="cusplit" title="Chia đều khách chưa có người phụ trách cho nhân viên">⚖ Chia đều khách</button><button class="btn" id="cucfg" title="Cài đặt chăm sóc">⚙</button>` : ''}
     </div>
     <div class="card pad0"><div class="stabs" id="cutabs"></div><div id="culist"><div class="center" style="min-height:160px"><div class="spin"></div></div></div></div></div>`;
   let t; $('#cuq').oninput = e => { clearTimeout(t); t = setTimeout(() => { custQ = e.target.value; custLim = 300; drawCustomers(); }, 150); };
@@ -632,6 +632,7 @@ function renderCustomers() {
   if ($('#cuzalo')) $('#cuzalo').onclick = () => zaloImport(zch);
   if ($('#cuexp')) $('#cuexp').onclick = exportCustomers;
   if ($('#cucfg')) $('#cucfg').onclick = careSettings;
+  if ($('#cusplit')) $('#cusplit').onclick = splitCustomers;
   $('#cusync').onclick = async e => { e.target.disabled = true; await syncCustomers(true); e.target.disabled = false; };
   $('#culist').onclick = e => {
     if (e.target.id === 'cumore') { custLim += 300; drawCustomers(); return; }
@@ -751,6 +752,27 @@ function custForm(c) {
       catch (er) { err(er.message); e.target.disabled = false; }
     };
     if ($('#cudel', sh)) $('#cudel', sh).onclick = async () => { if (!confirm('Xóa khách ' + (c.name || '') + ' khỏi danh sách? (Hội thoại và đơn hàng vẫn giữ)')) return; try { ok(await sb.from('customers').delete().eq('id', c.id)); closeModal(); loadCustomers(); toast('Đã xóa'); } catch (er) { err(er.message); } };
+  });
+}
+// Chia đều khách chưa có người phụ trách: ai đang ít khách nhất thì nhận trước
+function splitCustomers() {
+  const free = custAll.filter(c => !c.assignee), ag = (inbox().agents || []).filter(u => (staffOf(u) || {}).active);
+  const pool = ag.length ? ag : allStaff().filter(u => roleOf(u) === 'staff');
+  openModal(`<h2>Chia đều khách chưa giao</h2><p class="small">Có <b>${free.length}</b> khách chưa có người phụ trách. Chọn nhân viên nhận khách (người đang ít khách sẽ được chia trước):</p>
+    <form id="spf"><div class="chips" style="flex-wrap:wrap;margin:10px 0">${allStaff().map(u => `<label class="chip"><input type="checkbox" name="u" value="${esc(u)}"${pool.includes(u) ? ' checked' : ''}> ${esc(nameOf(u))} <span class="mute">(${custAll.filter(c => c.assignee === u).length})</span></label>`).join('')}</div>
+    <p class="err" id="sperr"></p><button class="btn pri" style="width:100%"${free.length ? '' : ' disabled'}>Chia ${free.length} khách</button></form>`, sh => {
+    $('#spf', sh).onsubmit = async e => {
+      e.preventDefault();
+      const us = [...sh.querySelectorAll('[name=u]:checked')].map(x => x.value);
+      if (!us.length) { $('#sperr', sh).textContent = 'Chọn ít nhất 1 nhân viên.'; return; }
+      const load = Object.fromEntries(us.map(u => [u, custAll.filter(c => c.assignee === u).length])), give = Object.fromEntries(us.map(u => [u, []]));
+      for (const c of free) { const u = us.reduce((a, b) => load[b] < load[a] ? b : a); give[u].push(c.id); load[u]++; }
+      const btn = e.target.querySelector('button.pri'); btn.disabled = true;
+      try {
+        for (const u of us) for (let i = 0; i < give[u].length; i += 200) ok(await sb.from('customers').update({ assignee: u, updated_at: now(), updated_by: S.me }).in('id', give[u].slice(i, i + 200)));
+        closeModal(); toast('Đã chia: ' + us.map(u => nameOf(u) + ' +' + give[u].length).join(', '), 7000); loadCustomers();
+      } catch (er) { $('#sperr', sh).textContent = er.message; btn.disabled = false; }
+    };
   });
 }
 function careSettings() {
@@ -906,8 +928,47 @@ async function renderReport() {
       <div class="card pad0 tw"><h2 class="ph2">Theo kênh</h2><table class="dtable"><thead><tr><th>Kênh</th><th class="n">Tin nhắn</th><th class="n">Bình luận</th><th class="n">Có SĐT</th><th class="n">Đơn</th><th class="n">Doanh thu</th></tr></thead><tbody>
         ${Object.entries(byCh).map(([k, x]) => { const ch = S.channels[k] || {}; return `<tr><td>${platBadge(ch.platform)} ${esc(ch.name || k)}</td><td class="n">${x.msg}</td><td class="n">${x.cmt}</td><td class="n">${x.phone}</td><td class="n">${x.ord}</td><td class="n">${money(x.rev)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="mute">Chưa có dữ liệu</td></tr>'}</tbody></table></div>
       <div class="card pad0 tw"><h2 class="ph2">Theo nhân viên</h2><table class="dtable"><thead><tr><th>Nhân viên</th><th class="n">Số đơn</th><th class="n">Doanh thu</th></tr></thead><tbody>
-        ${Object.entries(byU).sort((a, b) => b[1].rev - a[1].rev).map(([u, x]) => `<tr><td>${esc(nameOf(u))}</td><td class="n">${x.n}</td><td class="n">${money(x.rev)}</td></tr>`).join('') || '<tr><td colspan="3" class="mute">Chưa có đơn</td></tr>'}</tbody></table></div>`;
+        ${Object.entries(byU).sort((a, b) => b[1].rev - a[1].rev).map(([u, x]) => `<tr><td>${esc(nameOf(u))}</td><td class="n">${x.n}</td><td class="n">${money(x.rev)}</td></tr>`).join('') || '<tr><td colspan="3" class="mute">Chưa có đơn</td></tr>'}</tbody></table></div>
+      <div class="card pad0" id="carerep"><div class="center" style="min-height:120px"><div class="spin"></div></div></div>`;
+    renderCareReport(from);
   } catch (e) { $('#rout').innerHTML = `<p class="err">Không tải được báo cáo: ${esc(e.message)}</p>`; }
+}
+
+// Báo cáo chăm khách & trễ khách theo từng nhân viên (tính ở cơ sở dữ liệu: hàm staff_report)
+async function renderCareReport(from) {
+  const box = $('#carerep'); if (!box) return;
+  const lateMin = Number(inbox().lateMin) || 15;
+  const r = await sb.rpc('staff_report', { p_from: from, p_late_min: lateMin });
+  if (!$('#carerep')) return;
+  if (r.error) { box.innerHTML = `<p class="err" style="padding:14px">Không tải được báo cáo chăm khách: ${esc(r.error.message)}</p>`; return; }
+  const d = r.data || {}, L = (d.rows || []).filter(x => x.msgs || x.replied || x.late || x.waiting || x.care || x.customers || x.orders || staffOf(x.u));
+  const nm = u => !u ? 'Chưa giao' : u === 'fanpage' || u === 'zalo-oa' ? 'Trả lời ngoài app' : nameOf(u);
+  const mins = v => v == null ? '—' : v < 60 ? v + ' phút' : (v / 60).toFixed(1).replace('.0', '') + ' giờ';
+  const bad = (v, cls = 'err') => v ? `<b class="${cls}">${v}</b>` : '0';
+  const tot = k => L.reduce((a, x) => a + (x[k] || 0), 0);
+  box.innerHTML = `<div class="row ph2" style="padding-bottom:6px"><h2 class="grow" style="margin:0">Chăm khách & trễ khách theo nhân viên</h2>
+      ${isAdmin() ? `<button class="btn sm" id="latecfg">Trễ khi quá ${lateMin} phút ⚙</button>` : `<span class="small mute">Trễ: quá ${lateMin} phút</span>`}</div>
+    <div class="kpis" style="padding:0 16px 12px"><div class="kpi"><div class="v">${tot('replied')}</div><div class="l">Lượt khách được trả lời</div></div>
+      <div class="kpi"><div class="v ${tot('late') ? 'err' : ''}">${tot('late')}</div><div class="l">Lượt trả lời trễ (quá ${lateMin} phút)</div></div>
+      <div class="kpi"><div class="v ${tot('waiting') ? 'err' : ''}">${tot('waiting')}</div><div class="l">Khách đang chờ quá ${lateMin} phút</div></div>
+      <div class="kpi"><div class="v">${tot('care')}</div><div class="l">Lần chăm sóc khách</div></div></div>
+    <div class="tw reptable"><table class="dtable"><thead><tr><th>Nhân viên</th><th class="n">Tin đã gửi</th><th class="n">Hội thoại đã trả lời</th><th class="n">Phản hồi trung bình</th>
+      <th class="n">Trả lời trễ</th><th class="n">Đang chờ quá hạn</th><th class="n">Lần chăm sóc</th><th class="n">Khách phụ trách</th><th class="n">Quá hẹn chăm sóc</th><th class="n">Lâu chưa liên hệ</th><th class="n">Đơn</th></tr></thead><tbody>
+      ${L.map(x => `<tr><td><b>${esc(nm(x.u))}</b></td><td class="n">${x.msgs}</td><td class="n">${x.convs}</td><td class="n">${mins(x.avgMin)}${x.medMin != null && x.medMin !== x.avgMin ? `<div class="small mute">giữa: ${mins(x.medMin)}</div>` : ''}</td>
+        <td class="n">${bad(x.late)}</td><td class="n">${bad(x.waiting)}</td><td class="n">${x.care}</td>
+        <td class="n">${x.customers}${x.newCust ? `<div class="small mute">+${x.newCust} mới</div>` : ''}</td><td class="n">${bad(x.overdue)}</td><td class="n">${bad(x.stale, 'warnt')}</td><td class="n">${x.orders}${x.revenue ? `<div class="small mute">${money(x.revenue)}</div>` : ''}</td></tr>`).join('')
+        || '<tr><td colspan="11" class="mute">Chưa có dữ liệu trong khoảng này</td></tr>'}</tbody></table></div>
+    <div class="repcards">${L.map(x => `<div class="repcard"><b>${esc(nm(x.u))}</b><div class="repgrid">
+      <span>Tin đã gửi<b>${x.msgs}</b></span><span>Đã trả lời<b>${x.convs} hội thoại</b></span><span>Phản hồi TB<b>${mins(x.avgMin)}</b></span>
+      <span>Trả lời trễ<b class="${x.late ? 'err' : ''}">${x.late}</b></span><span>Đang chờ quá hạn<b class="${x.waiting ? 'err' : ''}">${x.waiting}</b></span><span>Lần chăm sóc<b>${x.care}</b></span>
+      <span>Khách phụ trách<b>${x.customers}</b></span><span>Quá hẹn chăm sóc<b class="${x.overdue ? 'err' : ''}">${x.overdue}</b></span><span>Lâu chưa liên hệ<b class="${x.stale ? 'warnt' : ''}">${x.stale}</b></span>
+      <span>Đơn<b>${x.orders}</b></span></div></div>`).join('')}</div>
+    <p class="small mute" style="padding:10px 16px 14px;margin:0">Một <b>lượt</b> là lúc khách nhắn tới khi nhân viên trả lời (tin tự động không tính). Trả lời quá ${lateMin} phút là <b>trễ</b>; chưa trả lời thì tính cho người phụ trách hội thoại. <b>Quá hẹn chăm sóc</b>: khách đã tới ngày hẹn mà chưa bấm "Đã chăm sóc". <b>Lâu chưa liên hệ</b>: quá ${d.careDays || 30} ngày.</p>`;
+  if ($('#latecfg')) $('#latecfg').onclick = () => {
+    const v = prompt('Trả lời quá bao nhiêu phút thì tính là trễ?', lateMin);
+    if (v == null) return; const n = Math.max(1, Math.min(1440, parseInt(v, 10) || 15));
+    saveInbox({ lateMin: n }).then(() => renderCareReport(from), er => toast(er.message));
+  };
 }
 
 // ====================== Cài đặt ======================
@@ -935,7 +996,8 @@ function renderSettings() {
     <div class="card"><h2>Mẫu trả lời nhanh</h2><p class="small mute">Mỗi mẫu 1 dòng: <code>từ khóa | nội dung</code>. Trong ô chat gõ <b>/từ khóa</b>. Dùng <code>{ten}</code>, <code>{hoten}</code> để tự điền tên khách.</p>
       <textarea id="quickTa" rows="7">${esc(quick().map(q => q.key + ' | ' + q.text).join('\n'))}</textarea><button class="btn pri sm" id="quickSave">Lưu mẫu</button></div>
     <div class="card"><h2>Tự chia hội thoại mới</h2>
-      <label class="row"><input type="checkbox" id="aaOn"${inbox().autoAssign ? ' checked' : ''}> Tự giao hội thoại mới lần lượt cho các nhân viên được chọn</label>
+      <label class="row"><input type="checkbox" id="aaOn"${inbox().autoAssign ? ' checked' : ''}> Tự giao hội thoại mới lần lượt cho các nhân viên được chọn (khách mới nhắn tới cũng giao luôn cho người đó)</label>
+      <p class="small mute" style="margin:6px 0 0">Mẹo: để nhân viên chỉ thấy khách của mình, vào Nhân viên → Sửa → Phạm vi "Chỉ thấy hội thoại được giao cho mình".</p>
       <div class="chips" style="flex-wrap:wrap;margin:10px 0">${allStaff().map(u => `<label class="chip"><input type="checkbox" data-ag="${esc(u)}"${(inbox().agents || []).includes(u) ? ' checked' : ''}> ${esc(nameOf(u))}</label>`).join('')}</div>
       <button class="btn pri sm" id="aaSave">Lưu</button></div>
     <div class="card"><h2>Nhân viên (${allStaff().length})</h2>
