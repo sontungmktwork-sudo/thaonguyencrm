@@ -1,11 +1,10 @@
 // Thảo Nguyên Inbox – hộp thư gộp Facebook Fanpage, Instagram, Zalo OA + lên đơn. Chạy trên Supabase.
 import * as CONF from './config.js';
 const { SUPABASE_URL, APP_NAME } = CONF;
-// Khóa công khai (anon) và FB App ID lấy từ máy chủ, khỏi phải sửa file khi đổi dự án
+// Khóa công khai (anon) lấy từ máy chủ, khỏi phải sửa file khi đổi dự án
 let SRV = {};
 try { SRV = await fetch(SUPABASE_URL + '/functions/v1/inbox/config').then(r => r.json()); } catch (e) { /* dùng config.js */ }
 const SUPABASE_KEY = CONF.SUPABASE_KEY || SRV.key;
-const FB_APP_ID = CONF.FB_APP_ID || SRV.fbAppId || '';
 if (!SUPABASE_KEY) document.getElementById('boot').innerHTML = '<p style="padding:24px;text-align:center">Không kết nối được máy chủ. Kiểm tra mạng rồi tải lại trang.</p>';
 
 // ====================== Khởi tạo ======================
@@ -314,7 +313,7 @@ function renderConvList() {
         <div class="row2"><span class="kind">${c.kind === 'cmt' ? '💬' : ''}</span><span class="pv">${c.last && c.last.fromPage ? '<i>Bạn: </i>' : ''}${esc(maskText((c.last && c.last.text) || ''))}</span>${c.unread > 0 ? `<b class="ub">${c.unread}</b>` : ''}</div>
         <div class="row3">${c.hasPhone ? `<span class="ph">${ic('phone', 11)} ${esc(showP((c.phones || [])[0] || ''))}</span>` : ''}${(c.tags || []).map(t => `<span class="tg" style="--c:${tagColor(t)}">${esc(t)}</span>`).join('')}${c.assignee ? `<span class="as">${esc(nameOf(c.assignee))}</span>` : ''}<span class="pg">${esc(c.pageName || '')}</span></div></div></div>`).join('')
     + (S.convs.length >= S.convLim ? '<button class="btn sm" id="cmore" style="margin:10px auto;display:block">Tải thêm</button>' : '')
-    : `<div class="empty">${Object.keys(S.channels).length ? 'Không có hội thoại nào khớp bộ lọc.' : 'Chưa kết nối kênh nào. ' + (isAdmin() ? '<a href="#caidat">Vào Cài đặt để kết nối Fanpage / Zalo OA</a>' : 'Nhờ quản lý kết nối kênh.')}</div>`;
+    : `<div class="empty">${Object.keys(S.channels).length ? 'Không có hội thoại nào khớp bộ lọc.' : 'Chưa có hội thoại nào.'}</div>`;
   const rb = $('.rnav .rbadge'), unread = S.convs.filter(c => c.unread > 0).length;
   if (rb) rb.textContent = unread > 99 ? '99+' : unread; else if (unread && $('.rnav a')) $('.rnav a').insertAdjacentHTML('beforeend', `<b class="rbadge">${unread}</b>`);
 }
@@ -612,14 +611,12 @@ async function syncCustomers(force) {
 }
 function renderCustomers() {
   const m = $('#main');
-  const zch = Object.values(S.channels).filter(c => !c.removed && c.platform === 'zalo');
   m.innerHTML = `<div class="page"><div class="row"><h1 class="grow">Khách hàng <span class="mute" id="cucount"></span></h1>
       ${can('custEdit') ? `<button class="btn gold" id="cunew">＋ Thêm khách</button>` : ''}</div>
     <div class="row custbar">
       <input id="cuq" type="search" placeholder="Tìm tên, SĐT, địa chỉ, ghi chú…" value="${esc(custQ)}" class="grow">
       <select id="cutag"><option value="">Mọi thẻ</option></select>
       ${can('custImport') ? `<button class="btn" id="cuimp">⬆ Tải file lên</button>` : ''}
-      ${can('custImport') && zch.length ? `<button class="btn zabtn" id="cuzalo">${platBadge('zalo')} Lấy từ Zalo OA</button>` : ''}
       <button class="btn" id="cusync" title="Gom khách từ các hội thoại và cập nhật số đơn">⟳ Cập nhật từ hội thoại</button>
       ${can('custExport') && can('phone') ? `<button class="btn" id="cuexp">⬇ Xuất file</button>` : ''}
       ${isAdmin() ? `<button class="btn" id="cusplit" title="Chia đều khách chưa có người phụ trách cho nhân viên">⚖ Chia đều khách</button><button class="btn" id="cucfg" title="Cài đặt chăm sóc">⚙</button>` : ''}
@@ -629,7 +626,6 @@ function renderCustomers() {
   $('#cutag').onchange = e => { custTag = e.target.value; drawCustomers(); };
   if ($('#cunew')) $('#cunew').onclick = () => custForm(null);
   if ($('#cuimp')) $('#cuimp').onclick = importCustomers;
-  if ($('#cuzalo')) $('#cuzalo').onclick = () => zaloImport(zch);
   if ($('#cuexp')) $('#cuexp').onclick = exportCustomers;
   if ($('#cucfg')) $('#cucfg').onclick = careSettings;
   if ($('#cusplit')) $('#cusplit').onclick = splitCustomers;
@@ -678,19 +674,9 @@ function drawCustomers() {
     + (L.length > custLim ? '<button class="btn sm" id="cumore" style="margin:10px auto;display:block">Xem thêm</button>' : '')
     : `<div class="empty">${custAll.length ? (custTab === 'care' ? '🎉 Không có khách nào cần chăm sóc lúc này.' : 'Không có khách nào khớp.') : 'Chưa có khách hàng. Khách nhắn qua Fanpage/Zalo OA sẽ tự vào đây; hoặc bấm <b>Tải file lên</b> để nhập danh sách có sẵn.'}</div>`;
 }
-// Đường link để khách bấm vào nhắn cho trang (dùng mời khách từ Zalo/Facebook cá nhân sang OA/Fanpage)
-function inviteLinks() {
-  return Object.values(S.channels).filter(c => !c.removed && c.on !== false).map(c =>
-    c.platform === 'zalo' && c.oaId ? { ch: c, label: 'Zalo OA ' + c.name, url: 'https://zalo.me/' + c.oaId }
-      : c.platform === 'fb' && c.pageId ? { ch: c, label: 'Messenger ' + c.name, url: 'https://m.me/' + c.pageId } : null).filter(Boolean);
-}
-function inviteText(name, l) {
-  const ten = String(name || '').trim().split(/\s+/).pop() || 'anh/chị';
-  return `Dạ ${ten} ơi, shop Thảo Nguyên đã có ${l.ch.platform === 'zalo' ? 'Zalo chính thức' : 'trang Messenger'} để tư vấn và chăm sóc ${ten} nhanh hơn ạ. ${ten} bấm vào link này rồi nhắn cho shop 1 tin nhé: ${l.url}`;
-}
 function custForm(c) {
   const isNew = !c; c = c || { tags: [], careLog: [] };
-  const canE = can('custEdit'), canP = can('phone'), r = isNew ? [] : careOf(c), links = inviteLinks();
+  const canE = can('custEdit'), canP = can('phone'), r = isNew ? [] : careOf(c);
   const convs = (c.convIds || []).map(id => S.convs.find(x => x.id === id) || { id }).slice(0, 8);
   openModal(`<h2>${isNew ? 'Thêm khách hàng' : esc(c.name || 'Khách hàng')}</h2>
     ${r.length ? `<div class="row" style="margin:6px 0 4px">${r.map(([, l]) => `<span class="badge" style="background:var(--amber)">${esc(l)}</span>`).join('')}</div>` : ''}
@@ -713,13 +699,10 @@ function custForm(c) {
     ${!isNew ? `<div class="sblock" style="padding:14px 0 0"><h4>Thông tin</h4><p class="small">${c.orderCount ? `<b>${c.orderCount} đơn</b> · ${money(c.totalSpent)} · mua gần nhất ${dateVN(c.lastOrderAt)}` : 'Chưa mua lần nào'}<br>
         Liên hệ gần nhất: ${c.lastContactAt ? fmtT(c.lastContactAt) : 'chưa có'} · Nguồn: ${esc({ chat: 'hội thoại', file: 'file tải lên', zalo_oa: 'Zalo OA', manual: 'tự thêm' }[c.source] || c.source || '')}</p>
       ${convs.length ? `<p class="small">Hội thoại: ${convs.map(x => `<a href="#inbox/${esc(x.id)}" data-close>${x.platform ? (PLAT[x.platform] || [''])[0] : 'Mở'}${x.kind === 'cmt' ? ' (bình luận)' : ''}</a>`).join(' · ')}</p>` : ''}</div>
-    <div class="sblock" style="padding:14px 0 0"><h4>Lịch sử chăm sóc</h4>${(c.careLog || []).slice().reverse().slice(0, 20).map(x => `<div class="evrow small">${fmtT(x.at)} · <b>${esc(nameOf(x.by))}</b>${x.note ? ': ' + esc(x.note) : ''}</div>`).join('') || '<p class="small mute">Chưa có.</p>'}</div>
-    ${links.length ? `<div class="sblock" style="padding:14px 0 0"><h4>Mời khách nhắn cho trang</h4><p class="small mute">Khách đang ở Zalo/Facebook cá nhân của anh: gửi lời mời này (từ điện thoại của anh) để khách nhắn cho OA/Fanpage. Từ đó nhân viên nhắn trên app, khách nhận tin từ OA/Fanpage của shop.</p>
-      ${links.map((l, i) => `<div class="phrow"><span class="small">${platBadge(l.ch.platform)} ${esc(l.label)}</span><button type="button" class="btn sm" data-inv="${i}">Sao chép lời mời</button></div>`).join('')}</div>` : ''}` : ''}`, sh => {
+    <div class="sblock" style="padding:14px 0 0"><h4>Lịch sử chăm sóc</h4>${(c.careLog || []).slice().reverse().slice(0, 20).map(x => `<div class="evrow small">${fmtT(x.at)} · <b>${esc(nameOf(x.by))}</b>${x.note ? ': ' + esc(x.note) : ''}</div>`).join('') || '<p class="small mute">Chưa có.</p>'}</div>` : ''}`, sh => {
     const f = $('#cuf', sh); let tg = [...(c.tags || [])];
     $('#cutags', sh).onclick = e => { const b = e.target.closest('[data-t]'); if (!b || !canE) return; const t = b.dataset.t; tg = tg.includes(t) ? tg.filter(x => x !== t) : tg.concat(t); b.classList.toggle('on'); };
     sh.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { f.nextCare.value = toDateInput(now() + Number(b.dataset.d) * DAY); });
-    sh.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => navigator.clipboard.writeText(inviteText(c.name, links[+b.dataset.inv])).then(() => toast('Đã sao chép lời mời. Dán vào Zalo/Messenger cá nhân để gửi khách.')));
     const data = () => {
       const fd = new FormData(f), d = { name: (fd.get('name') || '').trim(), address: (fd.get('address') || '').trim(), note: (fd.get('note') || '').trim(), tags: tg,
         nextCareAt: fromDateInput(fd.get('nextCare')), careNote: (fd.get('careNote') || '').trim(), updatedAt: now(), updatedBy: S.me };
@@ -852,21 +835,6 @@ async function saveImported(L, progress) {
   }
   return { added, merged };
 }
-async function zaloImport(zch) {
-  const ch = zch.length === 1 ? zch[0] : await new Promise(res => openModal(`<h2>Chọn Zalo OA</h2>${zch.map((c, i) => `<button class="btn" style="width:100%;margin-top:8px" data-z="${i}">${esc(c.name)}</button>`).join('')}`, sh => sh.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { closeModal(); res(zch[+b.dataset.z]); })));
-  if (!ch || !confirm(`Lấy toàn bộ người quan tâm của Zalo OA "${ch.name}" vào danh sách khách hàng?`)) return;
-  let off = 0, add = 0, upd = 0, fail = 0, total = 0;
-  try {
-    for (let i = 0; i < 400; i++) {
-      const r = await api('zaloFollowers', { channelId: ch.id, offset: off });
-      add += r.added; upd += r.updated; fail += r.failed; total = r.total || total; off = r.next;
-      toast(`Đang lấy người quan tâm Zalo… ${off}${total ? '/' + total : ''}`, 60000);
-      if (r.done) break;
-    }
-    toast(`Xong: ${add} khách mới, ${upd} khách đã có được cập nhật${fail ? `, ${fail} người lỗi` : ''}`, 7000);
-  } catch (er) { toast('Lỗi khi lấy từ Zalo: ' + er.message, 8000); }
-  loadCustomers();
-}
 function exportCustomers() {
   const L = custFiltered();
   const cell = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
@@ -975,8 +943,6 @@ async function renderCareReport(from) {
 function renderSettings() {
   const m = $('#main');
   const q = new URLSearchParams((location.hash.split('?')[1]) || '');
-  if (q.get('zalo') === 'ok') { toast('Đã kết nối Zalo OA'); history.replaceState(null, '', '#caidat'); }
-  if (q.get('zalo') === 'loi') { toast('Kết nối Zalo lỗi: ' + (q.get('msg') || ''), 8000); history.replaceState(null, '', '#caidat'); }
   const chs = Object.values(S.channels).filter(c => !c.removed);
   m.innerHTML = `<div class="page narrow"><h1>${isAdmin() ? 'Cài đặt' : 'Tài khoản'}</h1>
     <div class="card"><h2>Tài khoản của tôi</h2><p class="small">Tên đăng nhập: <b>${esc(S.me)}</b> · ${ROLES[S.role]}</p>
@@ -985,15 +951,6 @@ function renderSettings() {
       <ul class="small"><li><b>iPhone (Safari):</b> bấm nút Chia sẻ <b>⬆</b> → <b>Thêm vào MH chính</b>.</li><li><b>Android (Chrome):</b> bấm <b>⋮</b> → <b>Thêm vào màn hình chính</b> (hoặc <b>Cài đặt ứng dụng</b>).</li></ul>
       <p class="small mute">Biểu tượng Thảo Nguyên sẽ hiện trên màn hình. Mở từ đó, app chạy toàn màn hình như app thật.</p></div>
     ${isAdmin() ? `
-    <div class="card"><h2>Kênh đã kết nối (${chs.length})</h2>
-      <div class="row" style="margin-bottom:12px"><button class="btn fbbtn" id="cfb">${platBadge('fb')} Kết nối Facebook / Instagram</button><button class="btn zabtn" id="cza">${platBadge('zalo')} Kết nối Zalo OA</button></div>
-      ${chs.map(c => `<div class="chrow"><div class="av sm" style="background:${(PLAT[c.platform] || [])[1]}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(initials(c.name))}</span>${platBadge(c.platform)}</div>
-        <div class="grow"><b>${esc(c.name)}</b><div class="small mute">${(PLAT[c.platform] || [''])[0]} · kết nối ${fmtT(c.connectedAt)}${c.on === false ? ' · <b>đang tắt</b>' : ''}</div>${c.error ? `<div class="small err">${esc(c.error)}</div>` : ''}</div>
-        <div class="row" style="justify-content:flex-end"><button class="btn sm" data-hist="${c.id}" title="Lấy các cuộc trò chuyện có từ trước khi kết nối">⟲ Tải hội thoại cũ</button><button class="btn sm" data-chset="${c.id}">⚡ Tự động</button></div></div>`).join('') || '<p class="small mute">Chưa có kênh nào.</p>'}
-    </div>
-    ${S.role === 'owner' ? `<div class="card" id="appkeys"><h2>🔑 Ứng dụng Facebook & Zalo <span class="small mute" style="font-weight:400">(cài 1 lần)</span></h2>
-      <p class="small mute">Để nút Kết nối mở được hộp thoại Facebook / mã QR Zalo. Lấy các khóa này khi tạo ứng dụng ở developers.facebook.com và developers.zalo.me (bấm nút Kết nối để xem hướng dẫn). Khóa chỉ máy chủ đọc được; nhân viên không thấy.</p>
-      <div id="akbox" class="small mute">Đang tải…</div></div>` : ''}
     <div class="card"><h2>Thẻ hội thoại</h2><p class="small mute">Mỗi dòng 1 thẻ: <code>Tên thẻ | #màu</code></p>
       <textarea id="tagsTa" rows="6">${esc(tags().map(t => t.name + ' | ' + t.color).join('\n'))}</textarea><button class="btn pri sm" id="tagsSave">Lưu thẻ</button></div>
     <div class="card"><h2>Mẫu trả lời nhanh</h2><p class="small mute">Mỗi mẫu 1 dòng: <code>từ khóa | nội dung</code>. Trong ô chat gõ <b>/từ khóa</b>. Dùng <code>{ten}</code>, <code>{hoten}</code> để tự điền tên khách.</p>
@@ -1012,11 +969,6 @@ function renderSettings() {
   $('#out2').onclick = () => { if (confirm('Đăng xuất?')) sb.auth.signOut(); };
   $('#noti').onclick = () => Notification.requestPermission().then(p => toast(p === 'granted' ? 'Đã bật thông báo khi có tin mới (lúc app đang mở)' : 'Bạn chưa cho phép thông báo'));
   if (!isAdmin()) return;
-  $('#cfb').onclick = connectFacebook;
-  $('#cza').onclick = async () => { try { const r = await api('zaloConnectUrl'); location.href = r.url; } catch (e) { if (/ZALO_APP_ID/.test(e.message)) setupGuide('zalo'); else toast(e.message, 7000); } };
-  m.querySelectorAll('[data-chset]').forEach(b => b.onclick = () => channelSettings(S.channels[b.dataset.chset]));
-  m.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => syncHistory(S.channels[b.dataset.hist], b));
-  if ($('#akbox')) appKeysForm();
   $('#tagsSave').onclick = () => {
     const L = $('#tagsTa').value.split('\n').map(l => l.split('|').map(s => s.trim())).filter(x => x[0]).map(([name, color]) => ({ name, color: /^#[0-9a-f]{3,6}$/i.test(color || '') ? color : '#64748b' }));
     saveInbox({ tags: L }).then(() => toast('Đã lưu thẻ'), er => toast(er.message));
@@ -1032,115 +984,6 @@ function renderSettings() {
     const L = q.map(camel);
     $('#evs').innerHTML = L.length ? L.map(e => `<div class="evrow">${fmtT(e.at)} · ${e.type === 'hide' ? '🙈 Đã tự ẩn 1 bình luận có SĐT' : e.type === 'auto_err' ? '<span class="err">⚠ ' + esc(e.err || '') + '</span>' : esc(e.type)} ${e.convId ? `<a href="#inbox/${esc(e.convId)}">xem</a>` : ''}</div>`).join('') : 'Chưa có hoạt động tự động.';
   }).catch(() => { $('#evs').textContent = 'Không tải được.'; });
-}
-// Kéo các cuộc trò chuyện cũ của Fanpage/Instagram/Zalo OA vào app (gọi lặp từng phần)
-async function syncHistory(ch, btn) {
-  if (!confirm(`Tải các cuộc trò chuyện cũ của "${ch.name}" vào app? Việc này có thể mất vài phút, anh cứ để trang mở.`)) return;
-  btn.disabled = true; let cursor = null, convs = 0, msgs = 0;
-  try {
-    for (let i = 0; i < 100; i++) {
-      const r = await api('syncHistory', { channelId: ch.id, cursor });
-      convs += r.convs; msgs += r.msgs; cursor = r.next;
-      btn.textContent = `Đang tải… ${convs} hội thoại`;
-      if (r.done) break;
-    }
-    toast(`Xong: ${convs} hội thoại, ${msgs} tin nhắn mới được tải về`, 7000);
-    loadConvs(); syncCustomers(true);
-  } catch (er) { toast('Tải hội thoại cũ lỗi: ' + er.message, 9000); }
-  btn.disabled = false; btn.textContent = '⟲ Tải hội thoại cũ';
-}
-function channelSettings(ch) {
-  const s = ch.settings || {}, isMsg = true, hasCmt = ch.platform !== 'zalo';
-  openModal(`<h2>${platBadge(ch.platform)} ${esc(ch.name)}</h2><p class="small mute">Cài đặt tự động cho kênh này. Mẫu có thể dùng <code>{ten}</code> (tên khách), <code>{hoten}</code>, <code>{trang}</code> (tên trang). Viết nhiều mẫu, cách nhau bằng dòng <code>---</code>, hệ thống chọn ngẫu nhiên để đỡ bị Facebook coi là spam.</p>
-    <form id="chf" style="margin-top:12px">
-      <label class="row f"><input type="checkbox" name="on"${ch.on !== false ? ' checked' : ''}> <b>Nhận tin từ kênh này</b></label>
-      ${hasCmt ? `<h3>Bình luận</h3>
-      <label class="row f"><input type="checkbox" name="hidePhone"${s.hidePhone ? ' checked' : ''}> Tự ẩn bình luận có số điện thoại (đối thủ không lấy được số, khách và trang vẫn thấy)</label>
-      <label class="row f"><input type="checkbox" name="hideAll"${s.hideAll ? ' checked' : ''}> <span>Ẩn <b>tất cả</b> bình luận của khách</span></label>
-      <label class="row f"><input type="checkbox" name="cmtReplyOn"${s.cmtReplyOn ? ' checked' : ''}> Tự trả lời công khai bình luận đầu tiên của mỗi người</label>
-      <textarea name="cmtReply" rows="3" placeholder="VD: Dạ shop đã inbox {ten} rồi ạ, {ten} kiểm tra tin nhắn giúp shop nhé ❤️">${esc(s.cmtReply || '')}</textarea>
-      <label class="row f" style="margin-top:10px"><input type="checkbox" name="privateOn"${s.privateOn ? ' checked' : ''}> Tự nhắn riêng (Messenger) cho người bình luận</label>
-      <textarea name="privateMsg" rows="3" placeholder="VD: Chào {ten}, shop gửi bảng giá sản phẩm ạ. {ten} cho shop xin SĐT để tư vấn nhé!">${esc(s.privateMsg || '')}</textarea>` : ''}
-      ${isMsg ? `<h3>Tin nhắn</h3>
-      <label class="row f"><input type="checkbox" name="welcomeOn"${s.welcomeOn ? ' checked' : ''}> Tự chào khi khách nhắn lần đầu</label>
-      <textarea name="welcome" rows="3" placeholder="VD: Dạ shop chào anh/chị ạ! Nhân viên sẽ trả lời trong ít phút. Anh/chị để lại SĐT để được tư vấn nhanh nhé.">${esc(s.welcome || '')}</textarea>` : ''}
-      <div class="row" style="margin-top:14px"><button class="btn pri grow">Lưu</button>${S.role === 'owner' ? '<button type="button" class="btn red" id="chrm">Gỡ kênh</button>' : ''}</div></form>`, sh => {
-    $('#chf', sh).onsubmit = async e => {
-      e.preventDefault(); const f = e.target, v = n => f[n] ? (f[n].type === 'checkbox' ? f[n].checked : f[n].value.trim()) : undefined;
-      const st = {}; ['hidePhone', 'hideAll', 'cmtReplyOn', 'cmtReply', 'privateOn', 'privateMsg', 'welcomeOn', 'welcome'].forEach(k => { const x = v(k); if (x !== undefined) st[k] = x; });
-      try { ok(await sb.from('channels').update({ settings: st, on: f.on.checked }).eq('id', ch.id)); await loadChannels(); closeModal(); render(); toast('Đã lưu. Có hiệu lực trong vòng 1 phút.'); } catch (er) { toast(er.message); }
-    };
-    if ($('#chrm', sh)) $('#chrm', sh).onclick = async () => { if (!confirm('Gỡ kênh ' + ch.name + '? App sẽ ngừng nhận tin từ kênh này.')) return; try { await api('removeChannel', { channelId: ch.id }); closeModal(); toast('Đã gỡ kênh'); } catch (er) { toast(er.message); } };
-  });
-}
-// Đăng nhập Facebook (SDK chính thức) để lấy quyền quản lý Fanpage, rồi gửi mã cho máy chủ
-function loadFbSdk() {
-  return new Promise((res, rej) => {
-    if (window.FB) return res(window.FB);
-    if (!FB_APP_ID) return rej(new Error('Chưa cài ứng dụng Facebook: vào Cài đặt → 🔑 Ứng dụng Facebook & Zalo để nhập App ID.'));
-    window.fbAsyncInit = () => { window.FB.init({ appId: FB_APP_ID, cookie: false, xfbml: false, version: 'v21.0' }); res(window.FB); };
-    const s = document.createElement('script'); s.src = 'https://connect.facebook.net/vi_VN/sdk.js'; s.async = true; s.onerror = () => rej(new Error('Không tải được Facebook SDK'));
-    document.head.appendChild(s);
-  });
-}
-async function connectFacebook() {
-  if (!FB_APP_ID) return setupGuide('fb');
-  try {
-    const FB = await loadFbSdk();
-    FB.login(resp => {
-      if (!resp.authResponse) return toast('Bạn chưa cấp quyền Facebook');
-      toast('Đang kết nối các Fanpage…', 10000);
-      api('connectFb', { userToken: resp.authResponse.accessToken }).then(async r => {
-        await loadChannels().catch(() => {}); if (S.view === 'caidat') render();
-        const L = r.pages || [];
-        openModal(`<h2>Đã kết nối ${L.length} Fanpage</h2><ul>${L.map(p => `<li><b>${esc(p.name)}</b>${p.ig ? ' + Instagram @' + esc(p.ig) : ''} ${p.ok ? '✅' : '<span class="err">⚠ ' + esc(p.err || '') + '</span>'}</li>`).join('') || '<li>Không có Fanpage nào. Hãy chọn Fanpage khi Facebook hỏi quyền.</li>'}</ul>
-          <p class="small mute">Không muốn nhận tin từ trang nào thì bấm ⚡ Tự động ở trang đó → bỏ chọn "Nhận tin từ kênh này".</p>`);
-      }).catch(e => toast(e.message, 8000));
-    }, { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
-  } catch (e) { toast(e.message, 7000); }
-}
-// Ô nhập khóa ứng dụng Facebook/Zalo (chỉ Chủ). Ô để trống = giữ nguyên khóa đã lưu.
-const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)'], ['ZALO_VERIFY', 'Zalo – Mã xác thực domain (chỉ khi dùng cách thẻ meta)'], ['RELAY_URL', 'Địa chỉ trạm trung chuyển (vd https://thaonguyencrm.vercel.app)']];
-async function appKeysForm() {
-  const box = $('#akbox'); let st;
-  try { st = await api('appKeysStatus'); } catch (e) { box.textContent = 'Không tải được: ' + e.message; return; }
-  if (!$('#akbox')) return;
-  box.className = '';
-  box.innerHTML = `<form id="akf" autocomplete="off">${AK.map(([k, l]) => `<label class="f"><span>${l} ${st[k] && st[k].set ? '<b style="color:#16a34a">✓ đã nhập</b>' : '<b class="err">chưa có</b>'}</span>
-      <input name="${k}" ${/_ID$|_VERIFY$|_URL$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
-    <p class="err" id="akerr"></p><button class="btn pri">Lưu khóa</button></form>`;
-  $('#akf').onsubmit = async e => {
-    e.preventDefault(); const fd = new FormData(e.target), keys = {};
-    AK.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) keys[k] = v; });
-    if (!Object.keys(keys).length) { $('#akerr').textContent = 'Chưa nhập khóa nào.'; return; }
-    const b = e.target.querySelector('button'); b.disabled = true;
-    try { await api('saveAppKeys', { keys }); toast('Đã lưu khóa. Đang tải lại trang…'); setTimeout(() => location.reload(), 1200); }
-    catch (er) { $('#akerr').textContent = er.message; b.disabled = false; }
-  };
-}
-// Chưa có ứng dụng Facebook/Zalo: hướng dẫn thay vì báo lỗi
-function setupGuide(pf) {
-  const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox', site = location.origin + location.pathname, relay = String(SRV.relay || '').replace(/\/$/, '');
-  const row = (l, v) => `<div class="phrow"><span class="small"><b>${l}</b><br><code>${esc(v)}</code></span><button type="button" class="iconbtn sm" data-copy="${esc(v)}" title="Sao chép">⧉</button></div>`;
-  openModal(pf === 'fb' ? `<h2>${platBadge('fb')} Chưa cài ứng dụng Facebook</h2>
-    <p class="small">Để nút này mở được hộp thoại đăng nhập Facebook, cần tạo <b>ứng dụng Facebook</b> một lần (khoảng 15 phút):</p>
-    <ol class="small"><li>Vào <b>developers.facebook.com</b> → My Apps → Create App → loại <b>Business</b>.</li>
-      <li>Thêm sản phẩm <b>Facebook Login</b> (bật Login with JavaScript SDK) và <b>Messenger</b>.</li>
-      <li>Điền các địa chỉ bên dưới vào đúng ô.</li>
-      <li>Chép <b>App ID</b> và <b>App Secret</b> vào <b>Cài đặt → 🔑 Ứng dụng Facebook & Zalo</b> (tài khoản Chủ) rồi bấm Lưu khóa.</li>
-      <li>Bấm lại nút Kết nối.</li></ol>
-    ${row('Miền được phép (App domains / Allowed domains)', location.origin)}${row('Chính sách bảo mật (Privacy Policy URL) và Hướng dẫn xóa dữ liệu (Data Deletion URL)', site.replace(/[^/]*$/, '') + 'privacy.html')}${row('Webhook – Callback URL', base + '/webhook/facebook')}
-    <p class="small mute">Mã xác minh webhook (Verify token) là giá trị <code>FB_VERIFY_TOKEN</code> trong Supabase → Edge Functions → Secrets.</p>`
-    : `<h2>${platBadge('zalo')} Chưa cài ứng dụng Zalo</h2>
-    <p class="small">Để nút này mở được trang Zalo (quét mã QR để cho phép), cần tạo <b>ứng dụng Zalo</b> một lần (khoảng 15 phút):</p>
-    <ol class="small"><li>Vào <b>developers.zalo.me</b>, đăng nhập bằng Zalo của quản trị viên OA → <b>Tạo ứng dụng</b>.</li>
-      <li>Mục <b>Official Account</b>: liên kết OA, điền <b>Callback URL</b> bên dưới, bật quyền quản lý tin nhắn và thông tin người dùng.</li>
-      <li>Mục <b>Webhook</b>: điền URL bên dưới, bật sự kiện người dùng gửi tin, quan tâm OA, OA gửi tin.</li>
-      <li>Chép <b>ID ứng dụng</b>, <b>Khóa bí mật</b> và <b>OA Secret Key</b> vào <b>Cài đặt → 🔑 Ứng dụng Facebook & Zalo</b> (tài khoản Chủ) rồi bấm Lưu khóa.</li>
-      <li>Bấm lại nút Kết nối.</li></ol>
-    ${relay ? row('Tên miền xác thực với Zalo', relay.replace(/^https?:\/\//, '')) : '<p class="small warn">Zalo bắt xác thực tên miền: cần tạo trạm trung chuyển Vercel trước (xem README), rồi nhập địa chỉ vào Cài đặt → 🔑.</p>'}${row('Callback URL', relay ? relay + '/zalo/callback' : base + '/zalo/callback')}${row('Webhook URL', relay ? relay + '/zalo/webhook' : base + '/webhook/zalo')}`, sh => {
-    sh.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Đã sao chép')));
-  });
 }
 function changePw() {
   openModal(`<h2>Đổi mật khẩu</h2><form id="pwf" style="margin-top:12px">

@@ -58,31 +58,14 @@ Bảo mật: mã truy cập Fanpage/Zalo nằm ở bảng `secrets`, trình duy�
 ### 2. GitHub Pages
 Settings → Pages → Source: **Deploy from a branch**, Branch: `main`, thư mục `/docs` → Save. Mỗi lần thay đổi trong `docs/`, trang web tự cập nhật.
 
-### 3. Ứng dụng Facebook (dùng chung cho Instagram)
-1. developers.facebook.com → Tạo ứng dụng loại **Business**; thêm **Messenger**, **Instagram**, **Facebook Login for Business**.
-2. Điền **App ID** vào biến bí mật `FB_APP_ID` của máy chủ.
-3. Facebook Login → Miền được phép: `https://<tai-khoan>.github.io`.
-4. Webhooks (đối tượng **Page** và **Instagram**): URL `https://<ref>.supabase.co/functions/v1/inbox/webhook/facebook`, mã xác minh = `FB_VERIFY_TOKEN`.
-   Trường Page: `messages`, `message_echoes`, `messaging_postbacks`, `feed`. Trường Instagram: `messages`, `comments`.
-5. Quyền cần xin (App Review): `pages_show_list, pages_messaging, pages_manage_metadata, pages_read_engagement, pages_manage_engagement, pages_read_user_content, instagram_basic, instagram_manage_messages, instagram_manage_comments, business_management`.
-
-### 4. Zalo OA
-1. developers.zalo.me → Tạo ứng dụng, liên kết OA.
-2. URL gọi lại (Official Account API): `https://<ref>.supabase.co/functions/v1/inbox/zalo/callback`.
-3. Webhook: `https://<ref>.supabase.co/functions/v1/inbox/webhook/zalo`; bật `user_send_text`, `user_send_image`, `user_send_file`, `user_send_sticker`, `follow`, `oa_send_text`. Xác thực tên miền theo hướng dẫn Zalo (đặt file xác thực vào `docs/`).
-
 ### 5. Dùng
 1. Mở trang web → **Cài đặt lần đầu** → tạo tài khoản chủ.
 2. Cài đặt → **Kết nối Facebook / Instagram**, **Kết nối Zalo OA**.
 3. Bấm **⚡ Tự động** ở từng kênh để bật ẩn bình luận có SĐT, tự trả lời…
 4. Thêm nhân viên, thẻ, mẫu trả lời nhanh, sản phẩm.
 
-## Khách đang ở Zalo / Facebook cá nhân
-Zalo và Facebook **không cho phần mềm điều khiển tài khoản cá nhân** (công cụ lách luật dễ làm tài khoản bị khóa). Cách chính thức:
-1. Dùng **Zalo OA** và **Fanpage** làm "số chung" của shop: nhân viên nhắn trên app, khách nhận tin từ OA/Fanpage. Nhân viên chỉ xem và trả lời, không xóa được tin, không chặn/hủy kết bạn được.
-2. Chuyển khách từ tài khoản cá nhân sang: xuất danh sách khách (tên, SĐT) → **Tải file lên** tab Khách hàng → mở từng khách, bấm **Sao chép lời mời** rồi dán vào Zalo/Messenger cá nhân gửi khách. Khách bấm link, nhắn cho OA/Fanpage → hội thoại vào app, nhân viên tiếp tục chăm sóc.
-3. Zalo: OA nhắn được cho người **đã quan tâm OA và tương tác trong 7 ngày**. Muốn nhắn theo số điện thoại cho khách chưa quan tâm OA thì đăng ký **ZNS** (tin mẫu có phí của Zalo).
-4. Facebook: Fanpage chỉ trả lời được người đã nhắn trang (trong 24 giờ). Đăng bài/quảng cáo "Gửi tin nhắn" để khách nhắn trước.
+## Kết nối Facebook / Zalo
+Phần kết nối (webhook, cấp quyền Fanpage/Zalo OA, khóa ứng dụng, xác thực tên miền, tải hội thoại cũ, lấy người quan tâm Zalo) **đã được gỡ** để làm lại. Hộp thư, khách hàng, đơn hàng, báo cáo, phân quyền vẫn giữ nguyên; phần gửi/trả lời tin trong máy chủ vẫn còn để dùng lại khi có kênh.
 
 ## Giới hạn của nền tảng
 - Facebook/Instagram chỉ cho nhắn khách **trong 24 giờ** kể từ tin cuối của khách. Nhắn riêng từ bình luận: **1 lần mỗi bình luận**.
