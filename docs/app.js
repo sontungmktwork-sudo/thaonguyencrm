@@ -179,7 +179,9 @@ function stopAll() {
 }
 async function loadStaff() { S.staff = ok(await sb.from('staff').select('*').order('created_at')); const me = S.staff.find(x => x.user_id === S.uid); S.me = me && me.active ? me.username : null; S.role = me ? me.role : null; }
 async function loadSettings() { const r = ok(await sb.from('settings').select('*').eq('key', 'inbox').maybeSingle()); S.cfg.inbox = (r && r.value) || {}; }
-async function loadChannels() { S.channels = {}; ok(await sb.from('channels').select('*')).forEach(c => S.channels[c.id] = camel(c)); }
+async function loadChannels() { S.channels = {}; ok(await sb.from('channels').select('*')).forEach(c => S.channels[c.id] = camel(c)); S.convs = S.convs.filter(convShown); }
+// Hội thoại của Fanpage đã gỡ thì ẩn khỏi app (dữ liệu vẫn giữ; kết nối lại là hiện lại)
+const convShown = c => !(S.channels[c.channelId] && S.channels[c.channelId].removed);
 async function loadProducts() { S.products = ok(await sb.from('products').select('*').order('name')).map(camel); }
 async function saveInbox(patch) { const v = { ...inbox(), ...patch }; ok(await sb.from('settings').upsert({ key: 'inbox', value: v })); S.cfg.inbox = v; }
 async function boot(user) {
@@ -205,11 +207,12 @@ function denied() { S.deniedMsg = 'Tài khoản này không có quyền vào (đ
 async function loadConvs() {
   const r = await sb.from('conversations').select('*').order('updated_at', { ascending: false }).limit(S.convLim);
   if (r.error) return toast('Không tải được hội thoại: ' + r.error.message);
-  S.convs = r.data.map(camel); afterConvs();
+  S.convs = r.data.map(camel).filter(convShown); afterConvs();
 }
 function onConvChange(pl) {
   if (pl.eventType === 'DELETE') { S.convs = S.convs.filter(x => x.id !== pl.old.id); return afterConvs(); }
   const c = camel(pl.new), i = S.convs.findIndex(x => x.id === c.id);
+  if (!convShown(c)) { if (i >= 0) S.convs.splice(i, 1); return afterConvs(); }
   if (i >= 0) S.convs[i] = c; else S.convs.push(c);
   S.convs.sort((a, b) => b.updatedAt - a.updatedAt);
   if (c.last && !c.last.fromPage && c.last.at > now() - 60e3 && !S.seen.has(c.id + c.last.at)) {
