@@ -1100,14 +1100,14 @@ async function connectFacebook() {
   } catch (e) { toast(e.message, 7000); }
 }
 // Ô nhập khóa ứng dụng Facebook/Zalo (chỉ Chủ). Ô để trống = giữ nguyên khóa đã lưu.
-const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)']];
+const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)'], ['ZALO_VERIFY', 'Zalo – Mã xác thực domain (chỉ khi dùng cách thẻ meta)']];
 async function appKeysForm() {
   const box = $('#akbox'); let st;
   try { st = await api('appKeysStatus'); } catch (e) { box.textContent = 'Không tải được: ' + e.message; return; }
   if (!$('#akbox')) return;
   box.className = '';
   box.innerHTML = `<form id="akf" autocomplete="off">${AK.map(([k, l]) => `<label class="f"><span>${l} ${st[k] && st[k].set ? '<b style="color:#16a34a">✓ đã nhập</b>' : '<b class="err">chưa có</b>'}</span>
-      <input name="${k}" ${/_ID$/.test(k) ? 'inputmode="numeric"' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
+      <input name="${k}" ${/_ID$|_VERIFY$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
     <p class="err" id="akerr"></p><button class="btn pri">Lưu khóa</button></form>`;
   $('#akf').onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.target), keys = {};
