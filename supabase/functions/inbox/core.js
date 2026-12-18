@@ -1,9 +1,9 @@
 // Thảo Nguyên Inbox – máy chủ (Supabase Edge Function "inbox").
-//   POST /inbox        : app web gọi (gửi tin, trả lời bình luận, nhân viên, khách hàng…)
-//   GET  /inbox/config : khóa công khai cho app web
-// (Phần kết nối Facebook/Zalo – webhook, cấp quyền, khóa ứng dụng – đã được gỡ để làm lại.)
+// Một hàm, nhiều đường dẫn:
+//   POST /inbox                    : app web gọi (gửi tin, trả lời/ẩn bình luận, kết nối kênh, nhân viên…)
+//   GET/POST /inbox/webhook/facebook: Facebook Fanpage + Instagram gửi tin nhắn, bình luận
 import { fb, ig, zalo, ApiError, setEnv } from './platforms.js';
-import { findPhones, safeId, now } from './util.js';
+import { findPhones, normPhone, fillTpl, pick, safeId, b64url, randStr, sha256, sha256Hex, hmacHex, safeEqual, now } from './util.js';
 
 const EMAIL_DOMAIN = 'thaonguyen-inbox.app';
 export const emailOf = u => `${u}@${EMAIL_DOMAIN}`;
@@ -11,8 +11,16 @@ export const emailOf = u => `${u}@${EMAIL_DOMAIN}`;
 export function makeHandler({ createClient, env }) {
   setEnv(env);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
-  const E = k => env(k) || '';
+  // Khóa ứng dụng Facebook: lấy từ biến môi trường, hoặc do Chủ nhập trong app (bảng secrets, dòng '_app')
+  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET'];
+  let KEYS = {}, keysAt = 0;
+  async function loadKeys(force) {
+    if (!force && keysAt > now() - 60e3) return;
+    try { const r = await db.from('secrets').select('data').eq('channel_id', '_app').maybeSingle(); KEYS = (r.data && r.data.data) || {}; keysAt = now(); } catch (e) { /* giữ bản cũ */ }
+  }
+  const E = k => env(k) || (APP_KEYS.includes(k) ? String(KEYS[k] || '') : '') || '';
   const fbSecret = () => E('FB_APP_SECRET');
+  const verifyToken = () => E('FB_VERIFY_TOKEN') || 'thaonguyen-verify';
   const tokenOf = ch => (ch && ch.secret && ch.secret.token) || '';
   const log = (...a) => console.log(...a);
 
@@ -41,7 +49,146 @@ export function makeHandler({ createClient, env }) {
     await db.from('messages').update(patch).eq('conv_id', idx.conv_id).eq('id', idx.msg_id);
     return true;
   }
+  async function convOfComment(commentId) {
+    const idx = (await db.from('cmt_index').select('conv_id').eq('comment_id', commentId).maybeSingle()).data;
+    return idx ? idx.conv_id : null;
+  }
+  async function logEvent(type, d = {}) {
+    try { await db.from('events').insert({ type, channel_id: d.channelId || null, conv_id: d.convId || null, comment_id: d.commentId || null, err: d.err || null, at: now() }); } catch (e) { /* bỏ qua */ }
+  }
 
+  // ============================================================
+  // Facebook + Instagram
+  // ============================================================
+  async function fbWebhook(req, url) {
+    if (req.method === 'GET') {
+      const q = url.searchParams;
+      if (q.get('hub.mode') === 'subscribe' && q.get('hub.verify_token') === verifyToken()) return new Response(q.get('hub.challenge') || '', { status: 200 });
+      return new Response('Sai mã xác minh', { status: 403 });
+    }
+    const raw = await req.text();
+    if (fbSecret()) {
+      const sig = req.headers.get('x-hub-signature-256') || '';
+      if (!safeEqual(sig, 'sha256=' + await hmacHex(fbSecret(), raw))) { log('Sai chữ ký webhook Facebook'); return new Response('bad signature', { status: 401 }); }
+    }
+    let body = {}; try { body = JSON.parse(raw); } catch (e) { /* bỏ qua */ }
+    try {
+      for (const entry of body.entry || []) {
+        if (body.object === 'page') await handlePageEntry(entry);
+        else if (body.object === 'instagram') await handleIgEntry(entry);
+      }
+    } catch (e) { log('Xử lý webhook lỗi', e); }
+    return new Response('EVENT_RECEIVED');
+  }
+  async function handlePageEntry(entry) {
+    const ch = await channel('fb_' + entry.id);
+    if (!ch || ch.on === false || ch.removed) return;
+    for (const m of entry.messaging || []) await handleMessaging(ch, m);
+    for (const c of entry.changes || []) {
+      if (c.field !== 'feed' || !c.value || c.value.item !== 'comment') continue;
+      const v = c.value;
+      if (v.verb === 'remove') { await markComment(v.comment_id, { deleted: true }); continue; }
+      if (v.verb === 'hide' || v.verb === 'unhide') { await markComment(v.comment_id, { hidden: v.verb === 'hide' }); continue; }
+      if (v.verb === 'edited') { await markComment(v.comment_id, { text: v.message || '', edited: true }); continue; }
+      if (v.verb !== 'add' || !v.from) continue;
+      await handleComment(ch, {
+        commentId: v.comment_id, parentId: v.parent_id && v.parent_id !== v.post_id ? v.parent_id : null, postId: v.post_id,
+        text: v.message || '', from: { id: v.from.id, name: v.from.name }, at: (v.created_time || now() / 1000) * 1000,
+        attachments: v.photo ? [{ type: 'image', url: v.photo }] : [], fromPage: v.from.id === ch.page_id
+      });
+    }
+  }
+  async function handleIgEntry(entry) {
+    const ch = await channel('ig_' + entry.id);
+    if (!ch || ch.on === false || ch.removed) return;
+    for (const m of entry.messaging || []) await handleMessaging(ch, m);
+    for (const c of entry.changes || []) {
+      if (c.field !== 'comments' || !c.value) continue;
+      const v = c.value;
+      await handleComment(ch, {
+        commentId: v.id, parentId: v.parent_id || null, postId: v.media && v.media.id, text: v.text || '',
+        from: { id: v.from && v.from.id, name: v.from && (v.from.username || v.from.name) }, at: now(), attachments: [],
+        fromPage: v.from && v.from.id === ch.ig_id
+      });
+    }
+  }
+  async function handleMessaging(ch, m) {
+    if (!m.message && !m.postback) return;
+    if (m.message && m.message.is_deleted) return;
+    const echo = !!(m.message && m.message.is_echo);
+    const custId = echo ? m.recipient.id : m.sender.id;
+    if (!custId) return;
+    const text = m.message ? (m.message.text || '') : '[Bấm nút] ' + (m.postback.title || '');
+    const attachments = ((m.message && m.message.attachments) || []).map(a => ({ type: a.type, url: (a.payload && a.payload.url) || '' })).filter(a => a.url || a.type);
+    const r = await ingest({ channel: ch, kind: 'msg', customer: { id: custId }, msg: { id: (m.message && m.message.mid) || ('pb_' + m.timestamp + '_' + custId), text, attachments, at: m.timestamp || now(), fromPage: echo, by: echo ? 'fanpage' : null } });
+    if (r.dup) return;
+    if (r.isNew) await fillProfile(ch, custId, r.convId);
+    const s = ch.settings || {};
+    if (!echo && r.isNew && s.welcomeOn && s.welcome) {
+      await sendOut(ch, custId, fillTpl(pick(s.welcome), { page: ch.name }), 'auto').catch(e => logEvent('auto_err', { channelId: ch.id, convId: r.convId, err: 'Tự chào: ' + e.message }));
+    }
+  }
+  async function handleComment(ch, c) {
+    const isIg = ch.platform === 'ig';
+    if (c.fromPage) {
+      const convId = c.parentId && await convOfComment(c.parentId);
+      if (!convId) return;
+      const conv = (await db.from('conversations').select('customer,post').eq('id', convId).maybeSingle()).data;
+      if (!conv) return;
+      await ingest({ channel: ch, kind: 'cmt', customer: conv.customer, post: conv.post, msg: { id: c.commentId, text: c.text, at: c.at, fromPage: true, by: 'fanpage', commentId: c.commentId, parentId: c.parentId } });
+      return;
+    }
+    const post = await postInfo(ch, c.postId);
+    const s = ch.settings || {};
+    const phones = findPhones(c.text);
+    const willHide = !!((s.hidePhone && phones.length > 0) || s.hideAll);
+    const r = await ingest({ channel: ch, kind: 'cmt', customer: { id: c.from.id, name: c.from.name }, post, msg: { id: c.commentId, text: c.text, at: c.at, attachments: c.attachments, commentId: c.commentId, parentId: c.parentId, hidden: willHide } });
+    if (r.dup) return;
+    const tok = tokenOf(ch), sec = fbSecret(), api = isIg ? ig : fb, ctx = { name: c.from.name, page: ch.name };
+    if (willHide) {
+      await api.hideComment(c.commentId, tok, true, sec)
+        .then(() => logEvent('hide', { channelId: ch.id, convId: r.convId, commentId: c.commentId }))
+        .catch(e => { markComment(c.commentId, { hidden: false }); return logEvent('auto_err', { channelId: ch.id, convId: r.convId, err: 'Ẩn bình luận: ' + e.message }); });
+    }
+    if (!r.isNew) return; // chỉ tự trả lời bình luận ĐẦU TIÊN của mỗi người trên mỗi bài
+    if (s.cmtReplyOn && s.cmtReply) {
+      const text = fillTpl(pick(s.cmtReply), ctx);
+      await api.replyComment(c.commentId, tok, text, sec)
+        .then(j => ingest({ channel: ch, kind: 'cmt', customer: { id: c.from.id }, post, msg: { id: j.id || 'auto_' + c.commentId, text, fromPage: true, by: 'auto', auto: 'cmtReply', commentId: j.id, parentId: c.commentId } }))
+        .catch(e => logEvent('auto_err', { channelId: ch.id, convId: r.convId, err: 'Trả lời bình luận: ' + e.message }));
+    }
+    if (s.privateOn && s.privateMsg) {
+      const text = fillTpl(pick(s.privateMsg), ctx);
+      await api.privateReply(ch.page_id, tok, c.commentId, text, sec)
+        .then(async j => {
+          await db.from('conversations').update({ private_replied: true }).eq('id', r.convId);
+          if (j.recipient_id) await ingest({ channel: ch, kind: 'msg', customer: { id: j.recipient_id, name: c.from.name }, msg: { id: j.message_id || 'pr_' + c.commentId, text, fromPage: true, by: 'auto', auto: 'private' } });
+        })
+        .catch(e => logEvent('auto_err', { channelId: ch.id, convId: r.convId, err: 'Nhắn riêng: ' + e.message }));
+    }
+  }
+  async function postInfo(ch, postId) {
+    if (!postId) return { id: 'unknown' };
+    const old = (await db.from('posts').select('*').eq('id', postId).maybeSingle()).data;
+    if (old) return old;
+    let info = { link: '', text: '', picture: '' };
+    try {
+      if (ch.platform === 'ig') { const j = await ig.media(postId, tokenOf(ch), fbSecret()); info = { link: j.permalink || '', text: j.caption || '', picture: j.thumbnail_url || j.media_url || '' }; }
+      else { const j = await fb.post(postId, tokenOf(ch), fbSecret()); info = { link: j.permalink_url || '', text: j.message || '', picture: j.full_picture || '' }; }
+    } catch (e) { log('Không lấy được bài viết ' + postId + ': ' + e.message); }
+    info.text = String(info.text).slice(0, 500);
+    await db.from('posts').upsert({ id: postId, ...info, channel_id: ch.id, at: now() });
+    return { id: postId, ...info };
+  }
+  async function fillProfile(ch, custId, convId) {
+    try {
+      let name = '', avatar = '';
+      if (ch.platform === 'fb') { const j = await fb.profile(custId, tokenOf(ch), fbSecret()); name = j.name || [j.last_name, j.first_name].filter(Boolean).join(' '); avatar = j.profile_pic || ''; }
+      if (ch.platform === 'ig') { const j = await ig.profile(custId, tokenOf(ch), fbSecret()); name = j.name || j.username || ''; avatar = j.profile_pic || ''; }
+      if (ch.platform === 'zalo') { const j = await zalo.profile(await zaloAccess(ch), custId); name = (j.data && j.data.display_name) || ''; avatar = (j.data && (j.data.avatar || (j.data.avatars && j.data.avatars['240']))) || ''; }
+      if (name) await db.from('conversations').update({ customer: { id: custId, name, avatar } }).eq('id', convId);
+    } catch (e) { log('Không lấy được hồ sơ khách: ' + e.message); }
+  }
   async function sendOut(ch, custId, text, by, image) {
     let id;
     if (ch.platform === 'fb') { const j = image ? await fb.sendImage(ch.page_id, tokenOf(ch), custId, image, fbSecret()) : await fb.sendText(ch.page_id, tokenOf(ch), custId, text, fbSecret()); id = j.message_id; }
@@ -102,7 +249,7 @@ export function makeHandler({ createClient, env }) {
 
   const PUBLIC = {
     // Lần đầu: tạo tài khoản chủ khi app chưa có ai
-    async status() { const n = (await db.from('staff').select('username', { count: 'exact', head: true }).eq('role', 'owner')).count || 0; return { hasOwner: n > 0 }; },
+    async status() { const n = (await db.from('staff').select('username', { count: 'exact', head: true }).eq('role', 'owner')).count || 0; return { hasOwner: n > 0, fbAppId: E('FB_APP_ID') }; },
     async setup({ username, password, name }) {
       const u = String(username || '').trim().toLowerCase();
       if (!USER_RE.test(u)) throw new HttpErr(400, 'Tên đăng nhập 3–30 ký tự: chữ thường không dấu, số, _ hoặc .');
@@ -169,6 +316,57 @@ export function makeHandler({ createClient, env }) {
       await markComment(commentId, { deleted: true });
       return { ok: true };
     },
+    async connectFb({ userToken, only }, me) {
+      adminOnly(me);
+      if (!E('FB_APP_ID') || !fbSecret()) throw new HttpErr(412, 'Máy chủ chưa cấu hình FB_APP_ID / FB_APP_SECRET');
+      const ll = await fb.exchangeToken(E('FB_APP_ID'), fbSecret(), userToken);
+      const pages = await fb.pages(ll.access_token, fbSecret());
+      const out = [];
+      for (const p of pages) {
+        if (only && only.length && !only.includes(p.id)) continue;
+        const row = { id: p.id, name: p.name, ok: true };
+        try { await fb.subscribe(p.id, p.access_token, fbSecret()); } catch (e) { row.ok = false; row.err = e.message; }
+        const fid = 'fb_' + p.id;
+        must(await db.from('secrets').upsert({ channel_id: fid, data: { token: p.access_token, at: now(), by: me.u } }));
+        must(await db.from('channels').upsert({ id: fid, platform: 'fb', page_id: p.id, name: p.name, avatar: (p.picture && p.picture.data && p.picture.data.url) || '', on: true, removed: false, connected_at: now(), connected_by: me.u, error: row.err || null }));
+        clearCache(fid);
+        const iga = p.instagram_business_account;
+        if (iga && iga.id) {
+          const iid = 'ig_' + iga.id;
+          must(await db.from('secrets').upsert({ channel_id: iid, data: { token: p.access_token, at: now(), by: me.u } }));
+          must(await db.from('channels').upsert({ id: iid, platform: 'ig', ig_id: iga.id, page_id: p.id, name: iga.username || iga.name || 'Instagram', avatar: iga.profile_picture_url || '', on: true, removed: false, connected_at: now(), connected_by: me.u, error: null }));
+          clearCache(iid); row.ig = iga.username || iga.id;
+        }
+        out.push(row);
+      }
+      return { pages: out };
+    },
+    // Chủ nhập khóa ứng dụng Facebook ngay trong app (khỏi vào Supabase)
+    async appKeysStatus(_, me) {
+      adminOnly(me); await loadKeys(true);
+      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: k.endsWith('_ID') && E(k) ? E(k) : '' }]));
+    },
+    async saveAppKeys({ keys }, me) {
+      if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ tài khoản Chủ được nhập khóa ứng dụng');
+      await loadKeys(true);
+      const v = { ...KEYS };
+      for (const k of APP_KEYS) {
+        const x = keys && keys[k];
+        if (x === null) delete v[k];
+        else if (typeof x === 'string' && x.trim()) v[k] = x.trim().slice(0, 500);
+      }
+      must(await db.from('secrets').upsert({ channel_id: '_app', data: v }));
+      await loadKeys(true);
+      return { ok: true };
+    },
+    async removeChannel({ channelId }, me) {
+      if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ chủ được gỡ kênh');
+      if (!/^(fb|ig|zalo)_/.test(String(channelId || ''))) throw new HttpErr(400, 'Kênh không hợp lệ');
+      await db.from('secrets').delete().eq('channel_id', channelId);
+      must(await db.from('channels').update({ on: false, removed: true, removed_at: now() }).eq('id', channelId));
+      clearCache(channelId);
+      return { ok: true };
+    },
     // ----- Nhân viên -----
     async saveStaff({ username, password, name, role, active, perms }, me) {
       adminOnly(me);
@@ -198,6 +396,37 @@ export function makeHandler({ createClient, env }) {
       }
       return { ok: true };
     },
+    // ----- Tải hội thoại cũ (trước lúc kết nối) -----
+    // Mỗi lần gọi lấy 1 phần; app gọi lặp với cursor tới khi done. Tin trùng tự bỏ qua.
+    async syncHistory({ channelId, cursor }, me) {
+      adminOnly(me);
+      const ch = await needChannel(channelId), seen = new Set();
+      let msgs = 0, next = null;
+      const put = async (cust, m) => {
+        const r = await ingest({ channel: ch, kind: 'msg', customer: cust, msg: m });
+        seen.add(r.convId); if (!r.dup) msgs++;
+        if (r.isNew && !cust.avatar) await fillProfile(ch, cust.id, r.convId);
+      };
+      if (ch.platform === 'fb' || ch.platform === 'ig') {
+        const selfId = ch.platform === 'ig' ? ch.ig_id : ch.page_id;
+        const j = await fb.conversations(ch.page_id, tokenOf(ch), ch.platform === 'ig' ? 'instagram' : 'messenger', cursor || null, fbSecret());
+        for (const cv of j.data || []) {
+          const ps = (cv.participants && cv.participants.data) || [], cu = ps.find(p => p.id !== selfId);
+          if (!cu || !cu.id) continue;
+          const L = ((cv.messages && cv.messages.data) || []).slice().reverse();
+          for (const m of L) {
+            const fp = !!(m.from && m.from.id === selfId);
+            const att = ((m.attachments && m.attachments.data) || []).map(a => ({ type: /^image/.test(a.mime_type || '') || a.image_data ? 'image' : 'file', url: (a.image_data && a.image_data.url) || a.file_url || '' }));
+            await put({ id: cu.id, name: cu.name || cu.username || '' }, { id: m.id, text: m.message || '', attachments: att, at: Date.parse(m.created_time) || now(), fromPage: fp, by: fp ? 'fanpage' : null });
+          }
+        }
+        next = (j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after) || null;
+      } else throw new HttpErr(400, 'Kênh này không hỗ trợ tải hội thoại cũ');
+      // Tin cũ không tính là chưa đọc
+      if (seen.size) await db.from('conversations').update({ unread: 0 }).in('id', [...seen]);
+      return { convs: seen.size, msgs, next, done: !next };
+    },
+    // ----- Khách hàng -----
     // Mở (hoặc tạo) hội thoại tin nhắn với một khách trong danh sách
     async openChat({ customerId }, me) {
       need(me, 'customers');
@@ -208,7 +437,7 @@ export function makeHandler({ createClient, env }) {
         const ok = L.filter(c => me.sees(c.assignee)).sort((a, b) => (b.kind === 'msg') - (a.kind === 'msg') || b.updated_at - a.updated_at);
         if (ok.length) return { convId: ok[0].id };
       }
-      throw new HttpErr(412, 'Khách này chưa có hội thoại trong app nên chưa nhắn được từ đây.');
+      throw new HttpErr(412, 'Khách này chưa nhắn với Fanpage nào nên chưa nhắn được từ app. Hãy gửi lời mời để khách nhắn cho trang trước.');
     }
   };
 
@@ -240,7 +469,9 @@ export function makeHandler({ createClient, env }) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^.*?\/inbox(?=\/|$)/, '') || '/';
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
-    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY') });
+    await loadKeys();
+    if (path.startsWith('/webhook/facebook')) return fbWebhook(req, url);
+    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY'), fbAppId: E('FB_APP_ID') });
     if (req.method === 'POST') return api(req);
     return new Response('Thảo Nguyên Inbox', { headers: CORS });
   };

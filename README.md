@@ -64,8 +64,15 @@ Settings → Pages → Source: **Deploy from a branch**, Branch: `main`, thư m�
 3. Bấm **⚡ Tự động** ở từng kênh để bật ẩn bình luận có SĐT, tự trả lời…
 4. Thêm nhân viên, thẻ, mẫu trả lời nhanh, sản phẩm.
 
-## Kết nối Facebook / Zalo
-Phần kết nối (webhook, cấp quyền Fanpage/Zalo OA, khóa ứng dụng, xác thực tên miền, tải hội thoại cũ, lấy người quan tâm Zalo) **đã được gỡ** để làm lại. Hộp thư, khách hàng, đơn hàng, báo cáo, phân quyền vẫn giữ nguyên; phần gửi/trả lời tin trong máy chủ vẫn còn để dùng lại khi có kênh.
+## Kết nối Fanpage Facebook / Instagram
+Cài 1 lần (người cài đặt), sau đó chủ shop chỉ bấm **Cài đặt → Kết nối Fanpage** và đăng nhập Facebook:
+1. developers.facebook.com → Create App (Business). App domains: tên miền trang app; Privacy Policy / Data Deletion URL: `.../privacy.html`.
+2. Facebook Login → bật Login with JavaScript SDK, Allowed Domains = tên miền trang app.
+3. Messenger → Webhooks: Callback `https://<ref>.supabase.co/functions/v1/inbox/webhook/facebook`, Verify token = secret `FB_VERIFY_TOKEN`; trường `messages, message_echoes, messaging_postbacks, feed`.
+4. App ID / App Secret nhập trong app: **Cài đặt → 🔑 Ứng dụng Facebook** (tài khoản Chủ).
+5. Xác minh doanh nghiệp + App Review (quyền pages_*), chuyển Live.
+
+Kết nối **Zalo** đã gỡ (làm lại sau).
 
 ## Giới hạn của nền tảng
 - Facebook/Instagram chỉ cho nhắn khách **trong 24 giờ** kể từ tin cuối của khách. Nhắn riêng từ bình luận: **1 lần mỗi bình luận**.
