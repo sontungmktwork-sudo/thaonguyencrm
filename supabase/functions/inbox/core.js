@@ -12,7 +12,7 @@ export function makeHandler({ createClient, env }) {
   setEnv(env);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
   // Khóa ứng dụng Facebook: lấy từ biến môi trường, hoặc do Chủ nhập trong app (bảng secrets, dòng '_app')
-  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET'];
+  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET', 'FB_LOGIN_CONFIG'];
   let KEYS = {}, keysAt = 0;
   async function loadKeys(force) {
     if (!force && keysAt > now() - 60e3) return;
@@ -344,7 +344,7 @@ export function makeHandler({ createClient, env }) {
     // Chủ nhập khóa ứng dụng Facebook ngay trong app (khỏi vào Supabase)
     async appKeysStatus(_, me) {
       adminOnly(me); await loadKeys(true);
-      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: k.endsWith('_ID') && E(k) ? E(k) : '' }]));
+      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: (k.endsWith('_ID') || k === 'FB_LOGIN_CONFIG') && E(k) ? E(k) : '' }]));
     },
     async saveAppKeys({ keys }, me) {
       if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ tài khoản Chủ được nhập khóa ứng dụng');
@@ -471,7 +471,7 @@ export function makeHandler({ createClient, env }) {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
     await loadKeys();
     if (path.startsWith('/webhook/facebook')) return fbWebhook(req, url);
-    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY'), fbAppId: E('FB_APP_ID') });
+    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY'), fbAppId: E('FB_APP_ID'), fbConfig: E('FB_LOGIN_CONFIG') });
     if (req.method === 'POST') return api(req);
     return new Response('Thảo Nguyên Inbox', { headers: CORS });
   };

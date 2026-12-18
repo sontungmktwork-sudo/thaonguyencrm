@@ -6,6 +6,7 @@ let SRV = {};
 try { SRV = await fetch(SUPABASE_URL + '/functions/v1/inbox/config').then(r => r.json()); } catch (e) { /* dùng config.js */ }
 const SUPABASE_KEY = CONF.SUPABASE_KEY || SRV.key;
 const FB_APP_ID = CONF.FB_APP_ID || SRV.fbAppId || '';
+const FB_CONFIG = SRV.fbConfig || ''; // mã cấu hình "Đăng nhập bằng Facebook cho doanh nghiệp"
 if (!SUPABASE_KEY) document.getElementById('boot').innerHTML = '<p style="padding:24px;text-align:center">Không kết nối được máy chủ. Kiểm tra mạng rồi tải lại trang.</p>';
 
 // ====================== Khởi tạo ======================
@@ -1075,18 +1076,18 @@ async function connectFacebook() {
         openModal(`<h2>Đã kết nối ${L.length} Fanpage</h2><ul>${L.map(p => `<li><b>${esc(p.name)}</b>${p.ig ? ' + Instagram @' + esc(p.ig) : ''} ${p.ok ? '✅' : '<span class="err">⚠ ' + esc(p.err || '') + '</span>'}</li>`).join('') || '<li>Không có Fanpage nào. Hãy chọn Fanpage khi Facebook hỏi quyền.</li>'}</ul>
           <p class="small mute">Không muốn nhận tin từ trang nào thì bấm ⚡ Tự động ở trang đó → bỏ chọn "Nhận tin từ kênh này".</p>`);
       }).catch(e => toast(e.message, 8000));
-    }, { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
+    }, FB_CONFIG ? { config_id: FB_CONFIG } : { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
   } catch (e) { toast(e.message, 7000); }
 }
 // Ô nhập khóa ứng dụng Facebook (chỉ Chủ). Ô để trống = giữ nguyên khóa đã lưu.
-const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret']];
+const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['FB_LOGIN_CONFIG', 'Facebook – Mã cấu hình đăng nhập (Configuration ID)']];
 async function appKeysForm() {
   const box = $('#akbox'); let st;
   try { st = await api('appKeysStatus'); } catch (e) { box.textContent = 'Không tải được: ' + e.message; return; }
   if (!$('#akbox')) return;
   box.className = '';
   box.innerHTML = `<form id="akf" autocomplete="off">${AK.map(([k, l]) => `<label class="f"><span>${l} ${st[k] && st[k].set ? '<b style="color:#16a34a">✓ đã nhập</b>' : '<b class="err">chưa có</b>'}</span>
-      <input name="${k}" ${/_ID$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
+      <input name="${k}" ${/_ID$|_CONFIG$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
     <p class="err" id="akerr"></p><button class="btn pri">Lưu khóa</button></form>`;
   $('#akf').onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.target), keys = {};
