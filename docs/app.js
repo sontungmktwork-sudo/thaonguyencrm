@@ -1106,7 +1106,7 @@ function setupGuide(pf) {
       <li>Điền các địa chỉ bên dưới vào đúng ô.</li>
       <li>Chép <b>App ID</b> và <b>App Secret</b> vào Supabase → Edge Functions → Secrets, tên <code>FB_APP_ID</code> và <code>FB_APP_SECRET</code>.</li>
       <li>Tải lại trang này rồi bấm lại nút Kết nối.</li></ol>
-    ${row('Miền được phép (App domains / Allowed domains)', location.origin)}${row('Địa chỉ trang (Privacy policy URL)', site)}${row('Webhook – Callback URL', base + '/webhook/facebook')}
+    ${row('Miền được phép (App domains / Allowed domains)', location.origin)}${row('Chính sách bảo mật (Privacy Policy URL) và Hướng dẫn xóa dữ liệu (Data Deletion URL)', site.replace(/[^/]*$/, '') + 'privacy.html')}${row('Webhook – Callback URL', base + '/webhook/facebook')}
     <p class="small mute">Mã xác minh webhook (Verify token) là giá trị <code>FB_VERIFY_TOKEN</code> trong Supabase → Edge Functions → Secrets.</p>`
     : `<h2>${platBadge('zalo')} Chưa cài ứng dụng Zalo</h2>
     <p class="small">Để nút này mở được trang Zalo (quét mã QR để cho phép), cần tạo <b>ứng dụng Zalo</b> một lần (khoảng 15 phút):</p>
