@@ -1010,7 +1010,7 @@ function renderSettings() {
   $('#noti').onclick = () => Notification.requestPermission().then(p => toast(p === 'granted' ? 'Đã bật thông báo khi có tin mới (lúc app đang mở)' : 'Bạn chưa cho phép thông báo'));
   if (!isAdmin()) return;
   $('#cfb').onclick = connectFacebook;
-  $('#cza').onclick = async () => { try { const r = await api('zaloConnectUrl'); location.href = r.url; } catch (e) { toast(e.message, 7000); } };
+  $('#cza').onclick = async () => { try { const r = await api('zaloConnectUrl'); location.href = r.url; } catch (e) { if (/ZALO_APP_ID/.test(e.message)) setupGuide('zalo'); else toast(e.message, 7000); } };
   m.querySelectorAll('[data-chset]').forEach(b => b.onclick = () => channelSettings(S.channels[b.dataset.chset]));
   m.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => syncHistory(S.channels[b.dataset.hist], b));
   $('#tagsSave').onclick = () => {
@@ -1080,6 +1080,7 @@ function loadFbSdk() {
   });
 }
 async function connectFacebook() {
+  if (!FB_APP_ID) return setupGuide('fb');
   try {
     const FB = await loadFbSdk();
     FB.login(resp => {
@@ -1093,6 +1094,30 @@ async function connectFacebook() {
       }).catch(e => toast(e.message, 8000));
     }, { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
   } catch (e) { toast(e.message, 7000); }
+}
+// Chưa có ứng dụng Facebook/Zalo: hướng dẫn thay vì báo lỗi
+function setupGuide(pf) {
+  const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox', site = location.origin + location.pathname;
+  const row = (l, v) => `<div class="phrow"><span class="small"><b>${l}</b><br><code>${esc(v)}</code></span><button type="button" class="iconbtn sm" data-copy="${esc(v)}" title="Sao chép">⧉</button></div>`;
+  openModal(pf === 'fb' ? `<h2>${platBadge('fb')} Chưa cài ứng dụng Facebook</h2>
+    <p class="small">Để nút này mở được hộp thoại đăng nhập Facebook, cần tạo <b>ứng dụng Facebook</b> một lần (khoảng 15 phút):</p>
+    <ol class="small"><li>Vào <b>developers.facebook.com</b> → My Apps → Create App → loại <b>Business</b>.</li>
+      <li>Thêm sản phẩm <b>Facebook Login</b> (bật Login with JavaScript SDK) và <b>Messenger</b>.</li>
+      <li>Điền các địa chỉ bên dưới vào đúng ô.</li>
+      <li>Chép <b>App ID</b> và <b>App Secret</b> vào Supabase → Edge Functions → Secrets, tên <code>FB_APP_ID</code> và <code>FB_APP_SECRET</code>.</li>
+      <li>Tải lại trang này rồi bấm lại nút Kết nối.</li></ol>
+    ${row('Miền được phép (App domains / Allowed domains)', location.origin)}${row('Địa chỉ trang (Privacy policy URL)', site)}${row('Webhook – Callback URL', base + '/webhook/facebook')}
+    <p class="small mute">Mã xác minh webhook (Verify token) là giá trị <code>FB_VERIFY_TOKEN</code> trong Supabase → Edge Functions → Secrets.</p>`
+    : `<h2>${platBadge('zalo')} Chưa cài ứng dụng Zalo</h2>
+    <p class="small">Để nút này mở được trang Zalo (quét mã QR để cho phép), cần tạo <b>ứng dụng Zalo</b> một lần (khoảng 15 phút):</p>
+    <ol class="small"><li>Vào <b>developers.zalo.me</b>, đăng nhập bằng Zalo của quản trị viên OA → <b>Tạo ứng dụng</b>.</li>
+      <li>Mục <b>Official Account</b>: liên kết OA, điền <b>Callback URL</b> bên dưới, bật quyền quản lý tin nhắn và thông tin người dùng.</li>
+      <li>Mục <b>Webhook</b>: điền URL bên dưới, bật sự kiện người dùng gửi tin, quan tâm OA, OA gửi tin.</li>
+      <li>Chép <b>ID ứng dụng</b>, <b>Khóa bí mật</b> và <b>OA Secret Key</b> vào Supabase → Edge Functions → Secrets, tên <code>ZALO_APP_ID</code>, <code>ZALO_APP_SECRET</code>, <code>ZALO_OA_SECRET</code>.</li>
+      <li>Tải lại trang này rồi bấm lại nút Kết nối.</li></ol>
+    ${row('Callback URL', base + '/zalo/callback')}${row('Webhook URL', base + '/webhook/zalo')}`, sh => {
+    sh.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Đã sao chép')));
+  });
 }
 function changePw() {
   openModal(`<h2>Đổi mật khẩu</h2><form id="pwf" style="margin-top:12px">

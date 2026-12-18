@@ -243,6 +243,8 @@ td .pb,.chrow .pb{}
 .repgrid b.err{color:var(--red)}.repgrid b.warnt{color:var(--amber)}
 @media (max-width:760px){.reptable{display:none}.repcards{display:block}}
 /* khách hàng */
+.phrow>span{flex:1;min-width:0}
+.phrow code{display:inline-block;overflow-wrap:anywhere;word-break:break-all;margin-top:2px}
 .warnt{color:var(--amber)}
 .kpi .v.err{color:var(--red);font-size:26px}
 .custbar select{width:auto;max-width:200px}
