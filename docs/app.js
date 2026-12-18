@@ -902,7 +902,7 @@ async function renderReport() {
   const m = $('#main');
   const d0 = new Date(); d0.setHours(0, 0, 0, 0);
   S.rp = S.rp || 7;
-  m.innerHTML = `<div class="page"><div class="row"><h1 class="grow">Báo cáo</h1><div class="chips">${[[1, 'Hôm nay'], [7, '7 ngày'], [30, '30 ngày']].map(([k, l]) => `<button class="chip${S.rp === k ? ' on' : ''}" data-r="${k}">${l}</button>`).join('')}</div></div><div id="rout"><div class="center" style="min-height:200px"><div class="spin"></div></div></div></div>`;
+  m.innerHTML = `<div class="page rep"><div class="row"><h1 class="grow">Báo cáo</h1><div class="chips">${[[1, 'Hôm nay'], [7, '7 ngày'], [30, '30 ngày']].map(([k, l]) => `<button class="chip${S.rp === k ? ' on' : ''}" data-r="${k}">${l}</button>`).join('')}</div></div><div id="rout"><div class="center" style="min-height:200px"><div class="spin"></div></div></div></div>`;
   m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { S.rp = +b.dataset.r; renderReport(); });
   const from = d0.getTime() - (S.rp - 1) * 864e5;
   try {

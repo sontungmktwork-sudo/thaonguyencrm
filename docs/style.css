@@ -372,27 +372,40 @@ label.f>span{font-size:13px;font-weight:500}
 
 /* ===== Điện thoại: bảng thành thẻ, không tràn ngang ===== */
 @media (max-width:760px){
-  .tw{overflow-x:visible}
-  .dtable thead{display:none}
-  .dtable,.dtable tbody,.dtable tfoot,.dtable tr,.dtable td{display:block;width:100%}
-  .dtable tr{padding:10px 14px;border-bottom:1px solid var(--line)}
-  .dtable tbody tr:hover{background:none}
-  .dtable td{border:0;padding:4px 0;white-space:normal;text-align:right;min-height:26px;overflow:hidden}
-  .dtable td::before{content:attr(data-l);float:left;color:var(--mute);font-size:13px;text-align:left;max-width:48%;margin-right:12px}
-  .dtable td>div{text-align:right}
-  .dtable td:first-child{font-size:15px;font-weight:600;text-align:left;padding-bottom:6px}
-  .dtable td:first-child>div{text-align:left}
-  .dtable td:first-child::before{display:none}
-  .dtable td:empty{display:none}
-  .dtable td[colspan]{text-align:left}
-  .dtable td[colspan]::before{display:none}
-  .dtable .wrap{max-width:none}
-  .dtable .n{text-align:right}
-  .dtable tfoot tr{background:var(--soft)}
-  .dtable select.stsel{width:auto}
+  .page:not(.rep) .tw{overflow-x:visible}
+  .page:not(.rep) .dtable thead{display:none}
+  .page:not(.rep) .dtable, .page:not(.rep) .dtable tbody, .page:not(.rep) .dtable tfoot, .page:not(.rep) .dtable tr, .page:not(.rep) .dtable td{display:block;width:100%}
+  .page:not(.rep) .dtable tr{padding:10px 14px;border-bottom:1px solid var(--line)}
+  .page:not(.rep) .dtable tbody tr:hover{background:none}
+  .page:not(.rep) .dtable td{border:0;padding:4px 0;white-space:normal;text-align:right;min-height:26px;overflow:hidden}
+  .page:not(.rep) .dtable td::before{content:attr(data-l);float:left;color:var(--mute);font-size:13px;text-align:left;max-width:48%;margin-right:12px}
+  .page:not(.rep) .dtable td>div{text-align:right}
+  .page:not(.rep) .dtable td:first-child{font-size:15px;font-weight:600;text-align:left;padding-bottom:6px}
+  .page:not(.rep) .dtable td:first-child>div{text-align:left}
+  .page:not(.rep) .dtable td:first-child::before{display:none}
+  .page:not(.rep) .dtable td:empty{display:none}
+  .page:not(.rep) .dtable td[colspan]{text-align:left}
+  .page:not(.rep) .dtable td[colspan]::before{display:none}
+  .page:not(.rep) .dtable .wrap{max-width:none}
+  .page:not(.rep) .dtable .n{text-align:right}
+  .page:not(.rep) .dtable tfoot tr{background:var(--soft)}
+  .page:not(.rep) .dtable select.stsel{width:auto}
   .ph2{padding:14px 14px 4px}
   /* Kênh đã kết nối: nút xuống dòng dưới, tên không bị ép */
   .chrow{flex-wrap:wrap;align-items:flex-start}
   .chrow>.grow{flex:1 1 calc(100% - 60px);min-width:0}
   .chrow>.row{width:100%;justify-content:flex-start;padding-left:48px}
+}
+
+/* Báo cáo trên điện thoại: giữ dạng bảng, vuốt ngang để xem thêm cột; cột đầu đứng yên */
+@media (max-width:760px){
+  .rep .reptable{display:block}
+  .rep .repcards{display:none}
+  .rep .tw{overflow-x:auto;-webkit-overflow-scrolling:touch;position:relative}
+  .rep .tw::before{content:"← vuốt ngang để xem thêm →";display:block;position:sticky;left:0;padding:4px 14px 6px;font-size:12px;color:var(--mute)}
+  .rep .dtable{min-width:560px}
+  .rep .dtable th,.rep .dtable td{white-space:nowrap}
+  .rep .dtable th:first-child,.rep .dtable td:first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:1px 0 0 var(--line)}
+  .rep .dtable thead th:first-child{background:var(--soft)}
+  .rep .dtable tfoot td:first-child{background:var(--soft)}
 }
