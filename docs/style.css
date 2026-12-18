@@ -9,6 +9,8 @@
 html,body{margin:0;height:100%}
 /* điện thoại: khóa cả trang, không nảy/kéo trang; chỉ từng khung bên trong được cuộn */
 html,body{overflow:hidden;overscroll-behavior:none;position:fixed;inset:0;width:100%}
+html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{max-width:100vw}
 #app{height:100%;overflow:hidden}
 .main,.citems,.msgs,.cside,.sheet,.qpop,.loginwrap,.tw,.stabs,.ftabs,.qbar{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 *{-webkit-tap-highlight-color:transparent}

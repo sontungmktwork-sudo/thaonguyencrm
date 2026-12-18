@@ -10,6 +10,19 @@
 <meta name="apple-mobile-web-app-title" content="TN Inbox">
 <title>Thảo Nguyên Inbox</title>
 <link rel="manifest" href="manifest.json">
+<script>
+// Khóa phóng to trên điện thoại (iPhone bỏ qua user-scalable=no nên phải chặn bằng cử chỉ)
+(function () {
+  var stop = function (e) { e.preventDefault(); };
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) { document.addEventListener(n, stop, { passive: false }); });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+  // Nếu lỡ bị phóng to (xoay máy, bàn phím), đặt lại về 100%
+  var vp = document.querySelector('meta[name=viewport]'), base = vp && vp.content;
+  function reset() { if (!vp) return; vp.content = base + ',width=device-width'; setTimeout(function () { vp.content = base; }, 50); }
+  window.addEventListener('orientationchange', reset);
+  document.addEventListener('focusout', function () { setTimeout(function () { if (window.visualViewport && window.visualViewport.scale > 1.01) reset(); window.scrollTo(0, 0); }, 60); });
+})();
+</script>
 <link rel="icon" href="favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
