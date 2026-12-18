@@ -61,7 +61,11 @@ export const fb = {
   likeComment: (commentId, pageToken, appSecret) => graph('POST', `/${commentId}/likes`, pageToken, {}, appSecret),
   deleteComment: (commentId, pageToken, appSecret) => graph('DELETE', `/${commentId}`, pageToken, {}, appSecret),
   profile: (psid, pageToken, appSecret) => graph('GET', `/${psid}`, pageToken, { fields: 'name,first_name,last_name,profile_pic' }, appSecret),
-  post: (postId, pageToken, appSecret) => graph('GET', `/${postId}`, pageToken, { fields: 'message,permalink_url,full_picture' }, appSecret)
+  post: (postId, pageToken, appSecret) => graph('GET', `/${postId}`, pageToken, { fields: 'message,permalink_url,full_picture' }, appSecret),
+  // Hội thoại cũ của Fanpage (platform: messenger) hoặc Instagram (platform: instagram)
+  conversations: (pageId, pageToken, platform, after, appSecret) => graph('GET', `/${pageId}/conversations`, pageToken, {
+    platform, limit: 20, ...(after ? { after } : {}),
+    fields: 'participants,updated_time,messages.limit(25){id,message,from,created_time,attachments}' }, appSecret)
 };
 export const ig = {
   sendText: (pageId, pageToken, igsid, text, appSecret) => graph('POST', `/${pageId}/messages`, pageToken, { recipient: { id: igsid }, message: { text } }, appSecret),
@@ -106,6 +110,9 @@ export const zalo = {
   oaInfo: token => zaloCall('GET', '/v2.0/oa/getoa', token),
   profile: (token, userId) => zaloCall('GET', '/v3.0/oa/user/detail', token, { query: { data: { user_id: userId } } }),
   // Danh sách người quan tâm OA (tối đa 50 người mỗi lần)
+  // Danh sách chat gần đây của OA và tin nhắn với 1 người (tối đa 10 tin mỗi lần)
+  recentChats: (token, offset, count = 10) => zaloCall('GET', '/v2.0/oa/listrecentchat', token, { query: { data: { offset, count } } }),
+  conversation: (token, userId, offset, count = 10) => zaloCall('GET', '/v2.0/oa/conversation', token, { query: { data: { user_id: Number(userId) || userId, offset, count } } }),
   followers: (token, offset, count = 50) => zaloCall('GET', '/v3.0/oa/user/getlist', token, { query: { data: { offset, count, is_follower: 'true' } } }),
   sendText: (token, userId, text) => zaloCall('POST', '/v3.0/oa/message/cs', token, { json: { recipient: { user_id: userId }, message: { text } } }),
   sendImage: (token, userId, url) => zaloCall('POST', '/v3.0/oa/message/cs', token, { json: { recipient: { user_id: userId }, message: { attachment: { type: 'template', payload: { template_type: 'media', elements: [{ media_type: 'image', url }] } } } } })

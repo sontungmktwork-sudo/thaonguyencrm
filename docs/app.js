@@ -928,7 +928,7 @@ function renderSettings() {
       <div class="row" style="margin-bottom:12px"><button class="btn fbbtn" id="cfb">${platBadge('fb')} Kết nối Facebook / Instagram</button><button class="btn zabtn" id="cza">${platBadge('zalo')} Kết nối Zalo OA</button></div>
       ${chs.map(c => `<div class="chrow"><div class="av sm" style="background:${(PLAT[c.platform] || [])[1]}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(initials(c.name))}</span>${platBadge(c.platform)}</div>
         <div class="grow"><b>${esc(c.name)}</b><div class="small mute">${(PLAT[c.platform] || [''])[0]} · kết nối ${fmtT(c.connectedAt)}${c.on === false ? ' · <b>đang tắt</b>' : ''}</div>${c.error ? `<div class="small err">${esc(c.error)}</div>` : ''}</div>
-        <button class="btn sm" data-chset="${c.id}">⚡ Tự động</button></div>`).join('') || '<p class="small mute">Chưa có kênh nào.</p>'}
+        <div class="row" style="justify-content:flex-end"><button class="btn sm" data-hist="${c.id}" title="Lấy các cuộc trò chuyện có từ trước khi kết nối">⟲ Tải hội thoại cũ</button><button class="btn sm" data-chset="${c.id}">⚡ Tự động</button></div></div>`).join('') || '<p class="small mute">Chưa có kênh nào.</p>'}
     </div>
     <div class="card"><h2>Thẻ hội thoại</h2><p class="small mute">Mỗi dòng 1 thẻ: <code>Tên thẻ | #màu</code></p>
       <textarea id="tagsTa" rows="6">${esc(tags().map(t => t.name + ' | ' + t.color).join('\n'))}</textarea><button class="btn pri sm" id="tagsSave">Lưu thẻ</button></div>
@@ -950,6 +950,7 @@ function renderSettings() {
   $('#cfb').onclick = connectFacebook;
   $('#cza').onclick = async () => { try { const r = await api('zaloConnectUrl'); location.href = r.url; } catch (e) { toast(e.message, 7000); } };
   m.querySelectorAll('[data-chset]').forEach(b => b.onclick = () => channelSettings(S.channels[b.dataset.chset]));
+  m.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => syncHistory(S.channels[b.dataset.hist], b));
   $('#tagsSave').onclick = () => {
     const L = $('#tagsTa').value.split('\n').map(l => l.split('|').map(s => s.trim())).filter(x => x[0]).map(([name, color]) => ({ name, color: /^#[0-9a-f]{3,6}$/i.test(color || '') ? color : '#64748b' }));
     saveInbox({ tags: L }).then(() => toast('Đã lưu thẻ'), er => toast(er.message));
@@ -965,6 +966,22 @@ function renderSettings() {
     const L = q.map(camel);
     $('#evs').innerHTML = L.length ? L.map(e => `<div class="evrow">${fmtT(e.at)} · ${e.type === 'hide' ? '🙈 Đã tự ẩn 1 bình luận có SĐT' : e.type === 'auto_err' ? '<span class="err">⚠ ' + esc(e.err || '') + '</span>' : esc(e.type)} ${e.convId ? `<a href="#inbox/${esc(e.convId)}">xem</a>` : ''}</div>`).join('') : 'Chưa có hoạt động tự động.';
   }).catch(() => { $('#evs').textContent = 'Không tải được.'; });
+}
+// Kéo các cuộc trò chuyện cũ của Fanpage/Instagram/Zalo OA vào app (gọi lặp từng phần)
+async function syncHistory(ch, btn) {
+  if (!confirm(`Tải các cuộc trò chuyện cũ của "${ch.name}" vào app? Việc này có thể mất vài phút, anh cứ để trang mở.`)) return;
+  btn.disabled = true; let cursor = null, convs = 0, msgs = 0;
+  try {
+    for (let i = 0; i < 100; i++) {
+      const r = await api('syncHistory', { channelId: ch.id, cursor });
+      convs += r.convs; msgs += r.msgs; cursor = r.next;
+      btn.textContent = `Đang tải… ${convs} hội thoại`;
+      if (r.done) break;
+    }
+    toast(`Xong: ${convs} hội thoại, ${msgs} tin nhắn mới được tải về`, 7000);
+    loadConvs(); syncCustomers(true);
+  } catch (er) { toast('Tải hội thoại cũ lỗi: ' + er.message, 9000); }
+  btn.disabled = false; btn.textContent = '⟲ Tải hội thoại cũ';
 }
 function channelSettings(ch) {
   const s = ch.settings || {}, isMsg = true, hasCmt = ch.platform !== 'zalo';
@@ -994,7 +1011,7 @@ function channelSettings(ch) {
 function loadFbSdk() {
   return new Promise((res, rej) => {
     if (window.FB) return res(window.FB);
-    if (!FB_APP_ID) return rej(new Error('Chưa điền FB_APP_ID trong config.js'));
+    if (!FB_APP_ID) return rej(new Error('Chưa cài ứng dụng Facebook: cần nhập FB_APP_ID và FB_APP_SECRET vào Supabase → Edge Functions → Secrets (xem README).'));
     window.fbAsyncInit = () => { window.FB.init({ appId: FB_APP_ID, cookie: false, xfbml: false, version: 'v21.0' }); res(window.FB); };
     const s = document.createElement('script'); s.src = 'https://connect.facebook.net/vi_VN/sdk.js'; s.async = true; s.onerror = () => rej(new Error('Không tải được Facebook SDK'));
     document.head.appendChild(s);

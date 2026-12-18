@@ -14,6 +14,7 @@ App riêng, tách biệt hoàn toàn với CRM.
 - **Tự chia hội thoại mới** lần lượt cho nhân viên.
 - **Khách hàng**: danh sách khách tự gom từ hội thoại và đơn hàng (30 phút/lần, hoặc bấm *Cập nhật từ hội thoại*), tải file Excel/CSV lên (trùng SĐT tự gộp), lấy người quan tâm Zalo OA, xuất file. Mục **Cần chăm sóc**: đến hẹn, lâu chưa liên hệ (mặc định 30 ngày, đổi ở ⚙), hỏi nhưng chưa mua. Ghi lịch sử chăm sóc, hẹn ngày gọi lại, mở chat với khách.
 - **Phân quyền**: Chủ / Quản lý đủ quyền. Từng Nhân viên được chọn: phạm vi hội thoại (tất cả / của mình + chưa giao / chỉ của mình), xem SĐT, lên đơn, giao việc, ẩn bình luận, xem báo cáo, xem/sửa/nhập/xuất khách. Phạm vi, lên đơn, giao việc, khách hàng được chặn ở cơ sở dữ liệu (RLS); ẩn SĐT là che trên màn hình. Nhân viên không bao giờ xóa được tin nhắn hay gỡ kênh.
+- **Tải hội thoại cũ**: Cài đặt → kênh → *⟲ Tải hội thoại cũ* kéo các cuộc trò chuyện có trước lúc kết nối (Fanpage, Instagram, Zalo OA) vào app.
 - **Dùng trên điện thoại**: giao diện tự co giãn; cài như app qua *Thêm vào màn hình chính*.
 - **Báo cáo** theo kênh và nhân viên.
 

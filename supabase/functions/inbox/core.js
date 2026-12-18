@@ -444,6 +444,59 @@ export function makeHandler({ createClient, env }) {
       must(await db.from('staff').update(patch).eq('username', u));
       return { ok: true };
     },
+    // ----- Tải hội thoại cũ (trước lúc kết nối) -----
+    // Mỗi lần gọi lấy 1 phần; app gọi lặp với cursor tới khi done. Tin trùng tự bỏ qua.
+    async syncHistory({ channelId, cursor }, me) {
+      adminOnly(me);
+      const ch = await needChannel(channelId), seen = new Set();
+      let msgs = 0, next = null;
+      const put = async (cust, m) => {
+        const r = await ingest({ channel: ch, kind: 'msg', customer: cust, msg: m });
+        seen.add(r.convId); if (!r.dup) msgs++;
+        if (r.isNew && !cust.avatar) await fillProfile(ch, cust.id, r.convId);
+      };
+      if (ch.platform === 'fb' || ch.platform === 'ig') {
+        const selfId = ch.platform === 'ig' ? ch.ig_id : ch.page_id;
+        const j = await fb.conversations(ch.page_id, tokenOf(ch), ch.platform === 'ig' ? 'instagram' : 'messenger', cursor || null, fbSecret());
+        for (const cv of j.data || []) {
+          const ps = (cv.participants && cv.participants.data) || [], cu = ps.find(p => p.id !== selfId);
+          if (!cu || !cu.id) continue;
+          const L = ((cv.messages && cv.messages.data) || []).slice().reverse();
+          for (const m of L) {
+            const fp = !!(m.from && m.from.id === selfId);
+            const att = ((m.attachments && m.attachments.data) || []).map(a => ({ type: /^image/.test(a.mime_type || '') || a.image_data ? 'image' : 'file', url: (a.image_data && a.image_data.url) || a.file_url || '' }));
+            await put({ id: cu.id, name: cu.name || cu.username || '' }, { id: m.id, text: m.message || '', attachments: att, at: Date.parse(m.created_time) || now(), fromPage: fp, by: fp ? 'fanpage' : null });
+          }
+        }
+        next = (j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after) || null;
+      } else if (ch.platform === 'zalo') {
+        const tk = await zaloAccess(ch), off = Math.max(0, Number(cursor) || 0), oa = String(ch.oa_id);
+        const items = ((await zalo.recentChats(tk, off, 10)).data) || [];
+        const users = new Map();
+        for (const x of items) {
+          const fp = String(x.from_id) === oa, uid = String(fp ? x.to_id : x.from_id);
+          if (uid && uid !== 'undefined' && !users.has(uid)) users.set(uid, { id: uid, name: (fp ? x.to_display_name : x.from_display_name) || '', avatar: (fp ? x.to_avatar : x.from_avatar) || '' });
+        }
+        for (const u of users.values()) {
+          let L = [];
+          for (let o = 0; o < 50; o += 10) {
+            const d = ((await zalo.conversation(tk, u.id, o, 10).catch(() => null)) || {}).data || [];
+            L.push(...d); if (d.length < 10) break;
+          }
+          if (!L.length) L = items.filter(x => String(x.from_id) === u.id || String(x.to_id) === u.id);
+          L.sort((a, b) => Number(a.time) - Number(b.time));
+          for (const m of L) {
+            const fp = String(m.from_id) === oa, img = /photo|image/.test(m.type || '') ? (m.url || m.thumb || '') : '';
+            await put(u, { id: String(m.message_id || m.msg_id || ('zh_' + m.time + '_' + u.id)), text: typeof m.message === 'string' ? m.message : '', attachments: img ? [{ type: 'image', url: img }] : [],
+              at: Number(m.time) || now(), fromPage: fp, by: fp ? 'zalo-oa' : null });
+          }
+        }
+        next = items.length >= 10 && off < 990 ? off + 10 : null;
+      } else throw new HttpErr(400, 'Kênh này không hỗ trợ tải hội thoại cũ');
+      // Tin cũ không tính là chưa đọc
+      if (seen.size) await db.from('conversations').update({ unread: 0 }).in('id', [...seen]);
+      return { convs: seen.size, msgs, next, done: !next };
+    },
     // ----- Khách hàng -----
     // Lấy người quan tâm Zalo OA vào danh sách khách (mỗi lần 50 người; app gọi lặp tới khi hết)
     async zaloFollowers({ channelId, offset }, me) {
