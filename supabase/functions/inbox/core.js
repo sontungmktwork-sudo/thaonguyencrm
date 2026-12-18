@@ -14,7 +14,14 @@ export const emailOf = u => `${u}@${EMAIL_DOMAIN}`;
 export function makeHandler({ createClient, env }) {
   setEnv(env);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
-  const E = k => env(k) || '';
+  // Khóa ứng dụng Facebook/Zalo: lấy từ biến môi trường, hoặc do Chủ nhập trong app (bảng secrets, dòng '_app')
+  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_OA_SECRET'];
+  let KEYS = {}, keysAt = 0;
+  async function loadKeys(force) {
+    if (!force && keysAt > now() - 60e3) return;
+    try { const r = await db.from('secrets').select('data').eq('channel_id', '_app').maybeSingle(); KEYS = (r.data && r.data.data) || {}; keysAt = now(); } catch (e) { /* giữ bản cũ */ }
+  }
+  const E = k => env(k) || (APP_KEYS.includes(k) ? String(KEYS[k] || '') : '') || '';
   const fbSecret = () => E('FB_APP_SECRET');
   const verifyToken = () => E('FB_VERIFY_TOKEN') || 'thaonguyen-verify';
   const appUrl = () => E('APP_URL').replace(/\/$/, '');
@@ -414,8 +421,27 @@ export function makeHandler({ createClient, env }) {
       const cbUrl = E('SUPABASE_URL').replace(/\/$/, '') + '/functions/v1/inbox/zalo/callback';
       return { url: zalo.permissionUrl(E('ZALO_APP_ID'), cbUrl, b64url(await sha256(verifier)), state) };
     },
+    // Chủ nhập khóa ứng dụng Facebook/Zalo ngay trong app (khỏi vào Supabase)
+    async appKeysStatus(_, me) {
+      adminOnly(me); await loadKeys(true);
+      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: k.endsWith('_ID') && E(k) ? E(k) : '' }]));
+    },
+    async saveAppKeys({ keys }, me) {
+      if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ tài khoản Chủ được nhập khóa ứng dụng');
+      await loadKeys(true);
+      const v = { ...KEYS };
+      for (const k of APP_KEYS) {
+        const x = keys && keys[k];
+        if (x === null) delete v[k];
+        else if (typeof x === 'string' && x.trim()) v[k] = x.trim().slice(0, 500);
+      }
+      must(await db.from('secrets').upsert({ channel_id: '_app', data: v }));
+      await loadKeys(true);
+      return { ok: true };
+    },
     async removeChannel({ channelId }, me) {
       if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ chủ được gỡ kênh');
+      if (!/^(fb|ig|zalo)_/.test(String(channelId || ''))) throw new HttpErr(400, 'Kênh không hợp lệ');
       await db.from('secrets').delete().eq('channel_id', channelId);
       must(await db.from('channels').update({ on: false, removed: true, removed_at: now() }).eq('id', channelId));
       clearCache(channelId);
@@ -592,6 +618,7 @@ export function makeHandler({ createClient, env }) {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^.*?\/inbox(?=\/|$)/, '') || '/';
     if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+    await loadKeys();
     if (path.startsWith('/webhook/facebook')) return fbWebhook(req, url);
     if (path.startsWith('/webhook/zalo')) return zaloWebhook(req);
     if (path.startsWith('/zalo/callback')) return zaloCallback(url);

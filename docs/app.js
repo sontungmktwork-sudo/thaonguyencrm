@@ -991,12 +991,15 @@ function renderSettings() {
         <div class="grow"><b>${esc(c.name)}</b><div class="small mute">${(PLAT[c.platform] || [''])[0]} · kết nối ${fmtT(c.connectedAt)}${c.on === false ? ' · <b>đang tắt</b>' : ''}</div>${c.error ? `<div class="small err">${esc(c.error)}</div>` : ''}</div>
         <div class="row" style="justify-content:flex-end"><button class="btn sm" data-hist="${c.id}" title="Lấy các cuộc trò chuyện có từ trước khi kết nối">⟲ Tải hội thoại cũ</button><button class="btn sm" data-chset="${c.id}">⚡ Tự động</button></div></div>`).join('') || '<p class="small mute">Chưa có kênh nào.</p>'}
     </div>
+    ${S.role === 'owner' ? `<div class="card" id="appkeys"><h2>🔑 Ứng dụng Facebook & Zalo <span class="small mute" style="font-weight:400">(cài 1 lần)</span></h2>
+      <p class="small mute">Để nút Kết nối mở được hộp thoại Facebook / mã QR Zalo. Lấy các khóa này khi tạo ứng dụng ở developers.facebook.com và developers.zalo.me (bấm nút Kết nối để xem hướng dẫn). Khóa chỉ máy chủ đọc được; nhân viên không thấy.</p>
+      <div id="akbox" class="small mute">Đang tải…</div></div>` : ''}
     <div class="card"><h2>Thẻ hội thoại</h2><p class="small mute">Mỗi dòng 1 thẻ: <code>Tên thẻ | #màu</code></p>
       <textarea id="tagsTa" rows="6">${esc(tags().map(t => t.name + ' | ' + t.color).join('\n'))}</textarea><button class="btn pri sm" id="tagsSave">Lưu thẻ</button></div>
     <div class="card"><h2>Mẫu trả lời nhanh</h2><p class="small mute">Mỗi mẫu 1 dòng: <code>từ khóa | nội dung</code>. Trong ô chat gõ <b>/từ khóa</b>. Dùng <code>{ten}</code>, <code>{hoten}</code> để tự điền tên khách.</p>
       <textarea id="quickTa" rows="7">${esc(quick().map(q => q.key + ' | ' + q.text).join('\n'))}</textarea><button class="btn pri sm" id="quickSave">Lưu mẫu</button></div>
     <div class="card"><h2>Tự chia hội thoại mới</h2>
-      <label class="row"><input type="checkbox" id="aaOn"${inbox().autoAssign ? ' checked' : ''}> Tự giao hội thoại mới lần lượt cho các nhân viên được chọn (khách mới nhắn tới cũng giao luôn cho người đó)</label>
+      <label class="row f"><input type="checkbox" id="aaOn"${inbox().autoAssign ? ' checked' : ''}> Tự giao hội thoại mới lần lượt cho các nhân viên được chọn (khách mới nhắn tới cũng giao luôn cho người đó)</label>
       <p class="small mute" style="margin:6px 0 0">Mẹo: để nhân viên chỉ thấy khách của mình, vào Nhân viên → Sửa → Phạm vi "Chỉ thấy hội thoại được giao cho mình".</p>
       <div class="chips" style="flex-wrap:wrap;margin:10px 0">${allStaff().map(u => `<label class="chip"><input type="checkbox" data-ag="${esc(u)}"${(inbox().agents || []).includes(u) ? ' checked' : ''}> ${esc(nameOf(u))}</label>`).join('')}</div>
       <button class="btn pri sm" id="aaSave">Lưu</button></div>
@@ -1013,6 +1016,7 @@ function renderSettings() {
   $('#cza').onclick = async () => { try { const r = await api('zaloConnectUrl'); location.href = r.url; } catch (e) { if (/ZALO_APP_ID/.test(e.message)) setupGuide('zalo'); else toast(e.message, 7000); } };
   m.querySelectorAll('[data-chset]').forEach(b => b.onclick = () => channelSettings(S.channels[b.dataset.chset]));
   m.querySelectorAll('[data-hist]').forEach(b => b.onclick = () => syncHistory(S.channels[b.dataset.hist], b));
+  if ($('#akbox')) appKeysForm();
   $('#tagsSave').onclick = () => {
     const L = $('#tagsTa').value.split('\n').map(l => l.split('|').map(s => s.trim())).filter(x => x[0]).map(([name, color]) => ({ name, color: /^#[0-9a-f]{3,6}$/i.test(color || '') ? color : '#64748b' }));
     saveInbox({ tags: L }).then(() => toast('Đã lưu thẻ'), er => toast(er.message));
@@ -1073,7 +1077,7 @@ function channelSettings(ch) {
 function loadFbSdk() {
   return new Promise((res, rej) => {
     if (window.FB) return res(window.FB);
-    if (!FB_APP_ID) return rej(new Error('Chưa cài ứng dụng Facebook: cần nhập FB_APP_ID và FB_APP_SECRET vào Supabase → Edge Functions → Secrets (xem README).'));
+    if (!FB_APP_ID) return rej(new Error('Chưa cài ứng dụng Facebook: vào Cài đặt → 🔑 Ứng dụng Facebook & Zalo để nhập App ID.'));
     window.fbAsyncInit = () => { window.FB.init({ appId: FB_APP_ID, cookie: false, xfbml: false, version: 'v21.0' }); res(window.FB); };
     const s = document.createElement('script'); s.src = 'https://connect.facebook.net/vi_VN/sdk.js'; s.async = true; s.onerror = () => rej(new Error('Không tải được Facebook SDK'));
     document.head.appendChild(s);
@@ -1095,6 +1099,25 @@ async function connectFacebook() {
     }, { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
   } catch (e) { toast(e.message, 7000); }
 }
+// Ô nhập khóa ứng dụng Facebook/Zalo (chỉ Chủ). Ô để trống = giữ nguyên khóa đã lưu.
+const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)']];
+async function appKeysForm() {
+  const box = $('#akbox'); let st;
+  try { st = await api('appKeysStatus'); } catch (e) { box.textContent = 'Không tải được: ' + e.message; return; }
+  if (!$('#akbox')) return;
+  box.className = '';
+  box.innerHTML = `<form id="akf" autocomplete="off">${AK.map(([k, l]) => `<label class="f"><span>${l} ${st[k] && st[k].set ? '<b style="color:#16a34a">✓ đã nhập</b>' : '<b class="err">chưa có</b>'}</span>
+      <input name="${k}" ${/_ID$/.test(k) ? 'inputmode="numeric"' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
+    <p class="err" id="akerr"></p><button class="btn pri">Lưu khóa</button></form>`;
+  $('#akf').onsubmit = async e => {
+    e.preventDefault(); const fd = new FormData(e.target), keys = {};
+    AK.forEach(([k]) => { const v = (fd.get(k) || '').trim(); if (v) keys[k] = v; });
+    if (!Object.keys(keys).length) { $('#akerr').textContent = 'Chưa nhập khóa nào.'; return; }
+    const b = e.target.querySelector('button'); b.disabled = true;
+    try { await api('saveAppKeys', { keys }); toast('Đã lưu khóa. Đang tải lại trang…'); setTimeout(() => location.reload(), 1200); }
+    catch (er) { $('#akerr').textContent = er.message; b.disabled = false; }
+  };
+}
 // Chưa có ứng dụng Facebook/Zalo: hướng dẫn thay vì báo lỗi
 function setupGuide(pf) {
   const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox', site = location.origin + location.pathname;
@@ -1104,8 +1127,8 @@ function setupGuide(pf) {
     <ol class="small"><li>Vào <b>developers.facebook.com</b> → My Apps → Create App → loại <b>Business</b>.</li>
       <li>Thêm sản phẩm <b>Facebook Login</b> (bật Login with JavaScript SDK) và <b>Messenger</b>.</li>
       <li>Điền các địa chỉ bên dưới vào đúng ô.</li>
-      <li>Chép <b>App ID</b> và <b>App Secret</b> vào Supabase → Edge Functions → Secrets, tên <code>FB_APP_ID</code> và <code>FB_APP_SECRET</code>.</li>
-      <li>Tải lại trang này rồi bấm lại nút Kết nối.</li></ol>
+      <li>Chép <b>App ID</b> và <b>App Secret</b> vào <b>Cài đặt → 🔑 Ứng dụng Facebook & Zalo</b> (tài khoản Chủ) rồi bấm Lưu khóa.</li>
+      <li>Bấm lại nút Kết nối.</li></ol>
     ${row('Miền được phép (App domains / Allowed domains)', location.origin)}${row('Chính sách bảo mật (Privacy Policy URL) và Hướng dẫn xóa dữ liệu (Data Deletion URL)', site.replace(/[^/]*$/, '') + 'privacy.html')}${row('Webhook – Callback URL', base + '/webhook/facebook')}
     <p class="small mute">Mã xác minh webhook (Verify token) là giá trị <code>FB_VERIFY_TOKEN</code> trong Supabase → Edge Functions → Secrets.</p>`
     : `<h2>${platBadge('zalo')} Chưa cài ứng dụng Zalo</h2>
@@ -1113,8 +1136,8 @@ function setupGuide(pf) {
     <ol class="small"><li>Vào <b>developers.zalo.me</b>, đăng nhập bằng Zalo của quản trị viên OA → <b>Tạo ứng dụng</b>.</li>
       <li>Mục <b>Official Account</b>: liên kết OA, điền <b>Callback URL</b> bên dưới, bật quyền quản lý tin nhắn và thông tin người dùng.</li>
       <li>Mục <b>Webhook</b>: điền URL bên dưới, bật sự kiện người dùng gửi tin, quan tâm OA, OA gửi tin.</li>
-      <li>Chép <b>ID ứng dụng</b>, <b>Khóa bí mật</b> và <b>OA Secret Key</b> vào Supabase → Edge Functions → Secrets, tên <code>ZALO_APP_ID</code>, <code>ZALO_APP_SECRET</code>, <code>ZALO_OA_SECRET</code>.</li>
-      <li>Tải lại trang này rồi bấm lại nút Kết nối.</li></ol>
+      <li>Chép <b>ID ứng dụng</b>, <b>Khóa bí mật</b> và <b>OA Secret Key</b> vào <b>Cài đặt → 🔑 Ứng dụng Facebook & Zalo</b> (tài khoản Chủ) rồi bấm Lưu khóa.</li>
+      <li>Bấm lại nút Kết nối.</li></ol>
     ${row('Callback URL', base + '/zalo/callback')}${row('Webhook URL', base + '/webhook/zalo')}`, sh => {
     sh.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Đã sao chép')));
   });

@@ -28,6 +28,8 @@ App riêng, tách biệt hoàn toàn với CRM.
   - `/functions/v1/inbox/zalo/callback` – Zalo chuyển về sau khi chủ OA cấp quyền
   - `/functions/v1/inbox/cron` – pg_cron gọi 6 giờ/lần để làm mới mã Zalo
 
+Khóa ứng dụng Facebook/Zalo (App ID, App Secret, OA Secret) nhập được ngay trong app: **Cài đặt → 🔑 Ứng dụng Facebook & Zalo** (chỉ tài khoản Chủ), lưu ở bảng `secrets` chỉ máy chủ đọc; hoặc đặt trong Supabase Secrets (ưu tiên).
+
 Bảo mật: mã truy cập Fanpage/Zalo nằm ở bảng `secrets`, trình duyệt không đọc được. Tin nhắn chỉ máy chủ được ghi. Đăng ký tự do bị tắt: chỉ chủ/quản lý tạo tài khoản nhân viên.
 
 ## Cài đặt
