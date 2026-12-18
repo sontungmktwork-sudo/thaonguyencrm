@@ -1,0 +1,10 @@
+{
+  "hosting": {
+    "site": "crmthaonguyen",
+    "public": "docs",
+    "ignore": ["firebase.json", "**/.*"],
+    "headers": [
+      { "source": "**/*.@(js|css|html|json)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+    ]
+  }
+}

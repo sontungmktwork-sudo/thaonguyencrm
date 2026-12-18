@@ -1,0 +1,23 @@
+# Tự đưa app (thư mục docs/) lên Firebase Hosting: https://crmthaonguyen.web.app
+# Cần 1 khóa bí mật trong GitHub: Settings → Secrets and variables → Actions → FIREBASE_SERVICE_ACCOUNT
+name: Đưa app lên Firebase
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm tra đã có khóa Firebase chưa
+        id: chk
+        run: echo "ok=${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Đưa lên Firebase Hosting
+        if: steps.chk.outputs.ok == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: ${{ vars.FIREBASE_PROJECT_ID || 'crmthaonguyen' }}
