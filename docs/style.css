@@ -369,3 +369,30 @@ label.f>span{font-size:13px;font-weight:500}
   #done{font-size:0;width:38px;padding:0;justify-content:center}
   #done::before{content:"✓";font-size:16px;font-weight:700}
 }
+
+/* ===== Điện thoại: bảng thành thẻ, không tràn ngang ===== */
+@media (max-width:760px){
+  .tw{overflow-x:visible}
+  .dtable thead{display:none}
+  .dtable,.dtable tbody,.dtable tfoot,.dtable tr,.dtable td{display:block;width:100%}
+  .dtable tr{padding:10px 14px;border-bottom:1px solid var(--line)}
+  .dtable tbody tr:hover{background:none}
+  .dtable td{border:0;padding:4px 0;white-space:normal;text-align:right;min-height:26px;overflow:hidden}
+  .dtable td::before{content:attr(data-l);float:left;color:var(--mute);font-size:13px;text-align:left;max-width:48%;margin-right:12px}
+  .dtable td>div{text-align:right}
+  .dtable td:first-child{font-size:15px;font-weight:600;text-align:left;padding-bottom:6px}
+  .dtable td:first-child>div{text-align:left}
+  .dtable td:first-child::before{display:none}
+  .dtable td:empty{display:none}
+  .dtable td[colspan]{text-align:left}
+  .dtable td[colspan]::before{display:none}
+  .dtable .wrap{max-width:none}
+  .dtable .n{text-align:right}
+  .dtable tfoot tr{background:var(--soft)}
+  .dtable select.stsel{width:auto}
+  .ph2{padding:14px 14px 4px}
+  /* Kênh đã kết nối: nút xuống dòng dưới, tên không bị ép */
+  .chrow{flex-wrap:wrap;align-items:flex-start}
+  .chrow>.grow{flex:1 1 calc(100% - 60px);min-width:0}
+  .chrow>.row{width:100%;justify-content:flex-start;padding-left:48px}
+}

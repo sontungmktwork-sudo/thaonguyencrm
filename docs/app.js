@@ -48,6 +48,14 @@ const S = {
 };
 
 // ====================== Tiện ích ======================
+// Điện thoại: gắn nhãn cột cho từng ô bảng để hiện dạng thẻ (CSS dùng attr(data-l))
+new MutationObserver(() => {
+  for (const td of document.querySelectorAll('.dtable td:not([data-l])')) {
+    const t = td.closest('table'), hr = t && t.tHead && t.tHead.rows[0];
+    let i = 0, p = td; while ((p = p.previousElementSibling)) i += p.colSpan || 1;
+    td.dataset.l = hr && hr.cells[i] ? hr.cells[i].textContent.trim() : '';
+  }
+}).observe(document.documentElement, { childList: true, subtree: true });
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const now = () => Date.now();
