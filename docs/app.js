@@ -314,7 +314,8 @@ function renderConvList() {
         <div class="row2"><span class="kind">${c.kind === 'cmt' ? '💬' : ''}</span><span class="pv">${c.last && c.last.fromPage ? '<i>Bạn: </i>' : ''}${esc(maskText((c.last && c.last.text) || ''))}</span>${c.unread > 0 ? `<b class="ub">${c.unread}</b>` : ''}</div>
         <div class="row3">${c.hasPhone ? `<span class="ph">${ic('phone', 11)} ${esc(showP((c.phones || [])[0] || ''))}</span>` : ''}${(c.tags || []).map(t => `<span class="tg" style="--c:${tagColor(t)}">${esc(t)}</span>`).join('')}${c.assignee ? `<span class="as">${esc(nameOf(c.assignee))}</span>` : ''}<span class="pg">${esc(c.pageName || '')}</span></div></div></div>`).join('')
     + (S.convs.length >= S.convLim ? '<button class="btn sm" id="cmore" style="margin:10px auto;display:block">Tải thêm</button>' : '')
-    : `<div class="empty">${Object.keys(S.channels).length ? 'Không có hội thoại nào khớp bộ lọc.' : 'Chưa kết nối kênh nào. ' + (isAdmin() ? '<a href="#caidat">Vào Cài đặt để kết nối Fanpage</a>' : 'Nhờ quản lý kết nối kênh.')}</div>`;
+    : `<div class="empty">${Object.keys(S.channels).length ? 'Không có hội thoại nào khớp bộ lọc.' : (isAdmin() ? `<div class="onb"><div class="onbic">${platBadge('fb')}</div><b>Kết nối Fanpage để bắt đầu</b><p>Bấm nút dưới, đăng nhập Facebook rồi chọn Fanpage của cửa hàng. Tin nhắn của khách sẽ hiện ở đây.</p><button class="btn pri" id="onbfb">Kết nối Fanpage</button></div>` : 'Chưa có Fanpage nào được kết nối. Nhờ chủ cửa hàng bấm "Kết nối Fanpage".')}</div>`;
+  if ($('#onbfb')) $('#onbfb').onclick = connectFacebook;
   const rb = $('.rnav .rbadge'), unread = S.convs.filter(c => c.unread > 0).length;
   if (rb) rb.textContent = unread > 99 ? '99+' : unread; else if (unread && $('.rnav a')) $('.rnav a').insertAdjacentHTML('beforeend', `<b class="rbadge">${unread}</b>`);
 }

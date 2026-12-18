@@ -242,6 +242,11 @@ td .pb,.chrow .pb{}
 .repgrid b{color:var(--ink);font-size:14px}
 .repgrid b.err{color:var(--red)}.repgrid b.warnt{color:var(--amber)}
 @media (max-width:760px){.reptable{display:none}.repcards{display:block}}
+/* màn hình chào: chưa có Fanpage */
+.onb{max-width:300px;margin:24px auto;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--ink)}
+.onb b{font-size:16px}.onb p{margin:0 0 6px;color:var(--mute);font-size:14px}
+.onbic .pb{position:static;width:44px;height:44px;font-size:22px;border:0}
+.onb .btn{min-height:44px;padding:0 22px}
 /* khách hàng */
 .phrow>span{flex:1;min-width:0}
 .phrow code{display:inline-block;overflow-wrap:anywhere;word-break:break-all;margin-top:2px}
