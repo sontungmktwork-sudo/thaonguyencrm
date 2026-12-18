@@ -1100,14 +1100,14 @@ async function connectFacebook() {
   } catch (e) { toast(e.message, 7000); }
 }
 // Ô nhập khóa ứng dụng Facebook/Zalo (chỉ Chủ). Ô để trống = giữ nguyên khóa đã lưu.
-const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)'], ['ZALO_VERIFY', 'Zalo – Mã xác thực domain (chỉ khi dùng cách thẻ meta)']];
+const AK = [['FB_APP_ID', 'Facebook – App ID'], ['FB_APP_SECRET', 'Facebook – App Secret'], ['ZALO_APP_ID', 'Zalo – ID ứng dụng'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (trang Webhook)'], ['ZALO_VERIFY', 'Zalo – Mã xác thực domain (chỉ khi dùng cách thẻ meta)'], ['RELAY_URL', 'Địa chỉ trạm trung chuyển (vd https://thaonguyencrm.vercel.app)']];
 async function appKeysForm() {
   const box = $('#akbox'); let st;
   try { st = await api('appKeysStatus'); } catch (e) { box.textContent = 'Không tải được: ' + e.message; return; }
   if (!$('#akbox')) return;
   box.className = '';
   box.innerHTML = `<form id="akf" autocomplete="off">${AK.map(([k, l]) => `<label class="f"><span>${l} ${st[k] && st[k].set ? '<b style="color:#16a34a">✓ đã nhập</b>' : '<b class="err">chưa có</b>'}</span>
-      <input name="${k}" ${/_ID$|_VERIFY$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
+      <input name="${k}" ${/_ID$|_VERIFY$|_URL$/.test(k) ? '' : 'type="password"'} placeholder="${st[k] && st[k].set ? (st[k].hint ? 'Đang dùng: ' + esc(st[k].hint) + ' – để trống nếu không đổi' : '•••••••• – để trống nếu không đổi') : 'Dán vào đây'}"${st[k] && st[k].fromEnv ? ' disabled title="Đang đặt trong Supabase Secrets"' : ''}></label>`).join('')}
     <p class="err" id="akerr"></p><button class="btn pri">Lưu khóa</button></form>`;
   $('#akf').onsubmit = async e => {
     e.preventDefault(); const fd = new FormData(e.target), keys = {};
@@ -1120,7 +1120,7 @@ async function appKeysForm() {
 }
 // Chưa có ứng dụng Facebook/Zalo: hướng dẫn thay vì báo lỗi
 function setupGuide(pf) {
-  const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox', site = location.origin + location.pathname;
+  const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox', site = location.origin + location.pathname, relay = String(SRV.relay || '').replace(/\/$/, '');
   const row = (l, v) => `<div class="phrow"><span class="small"><b>${l}</b><br><code>${esc(v)}</code></span><button type="button" class="iconbtn sm" data-copy="${esc(v)}" title="Sao chép">⧉</button></div>`;
   openModal(pf === 'fb' ? `<h2>${platBadge('fb')} Chưa cài ứng dụng Facebook</h2>
     <p class="small">Để nút này mở được hộp thoại đăng nhập Facebook, cần tạo <b>ứng dụng Facebook</b> một lần (khoảng 15 phút):</p>
@@ -1138,7 +1138,7 @@ function setupGuide(pf) {
       <li>Mục <b>Webhook</b>: điền URL bên dưới, bật sự kiện người dùng gửi tin, quan tâm OA, OA gửi tin.</li>
       <li>Chép <b>ID ứng dụng</b>, <b>Khóa bí mật</b> và <b>OA Secret Key</b> vào <b>Cài đặt → 🔑 Ứng dụng Facebook & Zalo</b> (tài khoản Chủ) rồi bấm Lưu khóa.</li>
       <li>Bấm lại nút Kết nối.</li></ol>
-    ${row('Callback URL', base + '/zalo/callback')}${row('Webhook URL', base + '/webhook/zalo')}`, sh => {
+    ${relay ? row('Tên miền xác thực với Zalo', relay.replace(/^https?:\/\//, '')) : '<p class="small warn">Zalo bắt xác thực tên miền: cần tạo trạm trung chuyển Vercel trước (xem README), rồi nhập địa chỉ vào Cài đặt → 🔑.</p>'}${row('Callback URL', relay ? relay + '/zalo/callback' : base + '/zalo/callback')}${row('Webhook URL', relay ? relay + '/zalo/webhook' : base + '/webhook/zalo')}`, sh => {
     sh.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Đã sao chép')));
   });
 }

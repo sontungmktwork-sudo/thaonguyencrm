@@ -15,7 +15,7 @@ export function makeHandler({ createClient, env }) {
   setEnv(env);
   const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false, autoRefreshToken: false } });
   // Khóa ứng dụng Facebook/Zalo: lấy từ biến môi trường, hoặc do Chủ nhập trong app (bảng secrets, dòng '_app')
-  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_OA_SECRET', 'ZALO_VERIFY'];
+  const APP_KEYS = ['FB_APP_ID', 'FB_APP_SECRET', 'ZALO_APP_ID', 'ZALO_APP_SECRET', 'ZALO_OA_SECRET', 'ZALO_VERIFY', 'RELAY_URL'];
   let KEYS = {}, keysAt = 0;
   async function loadKeys(force) {
     if (!force && keysAt > now() - 60e3) return;
@@ -418,13 +418,14 @@ export function makeHandler({ createClient, env }) {
       if (!E('ZALO_APP_ID')) throw new HttpErr(412, 'Máy chủ chưa cấu hình ZALO_APP_ID');
       const verifier = randStr(48), state = randStr(16);
       must(await db.from('pending').insert({ state, verifier, by_user: me.u, at: now() }));
-      const cbUrl = E('SUPABASE_URL').replace(/\/$/, '') + '/functions/v1/inbox/zalo/callback';
+      // Có trạm trung chuyển (Vercel) thì dùng địa chỉ đó, cho khớp tên miền đã xác thực với Zalo
+      const cbUrl = E('RELAY_URL') ? E('RELAY_URL').replace(/\/$/, '') + '/zalo/callback' : E('SUPABASE_URL').replace(/\/$/, '') + '/functions/v1/inbox/zalo/callback';
       return { url: zalo.permissionUrl(E('ZALO_APP_ID'), cbUrl, b64url(await sha256(verifier)), state) };
     },
     // Chủ nhập khóa ứng dụng Facebook/Zalo ngay trong app (khỏi vào Supabase)
     async appKeysStatus(_, me) {
       adminOnly(me); await loadKeys(true);
-      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: (k.endsWith('_ID') || k === 'ZALO_VERIFY') && E(k) ? E(k) : '' }]));
+      return Object.fromEntries(APP_KEYS.map(k => [k, { set: !!E(k), fromEnv: !!env(k), hint: (k.endsWith('_ID') || k === 'ZALO_VERIFY' || k === 'RELAY_URL') && E(k) ? E(k) : '' }]));
     },
     async saveAppKeys({ keys }, me) {
       if (me.role !== 'owner') throw new HttpErr(403, 'Chỉ tài khoản Chủ được nhập khóa ứng dụng');
@@ -623,7 +624,7 @@ export function makeHandler({ createClient, env }) {
     if (path.startsWith('/webhook/zalo')) return zaloWebhook(req);
     if (path.startsWith('/zalo/callback')) return zaloCallback(url);
     if (path.startsWith('/cron')) return cron(req);
-    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY'), fbAppId: E('FB_APP_ID') });
+    if (path.startsWith('/config')) return json({ key: E('SUPABASE_ANON_KEY'), fbAppId: E('FB_APP_ID'), relay: E('RELAY_URL') });
     // Xác thực tên miền của Zalo: file zalo_verifier<MÃ>.html hoặc thẻ meta ở trang gốc
     const zv = path.match(/zalo_?verifier([A-Za-z0-9_-]+)\.html$/i);
     if (req.method === 'GET' && (zv || path === '/' || path === '')) {

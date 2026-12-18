@@ -1,0 +1,23 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "docs",
+  "rewrites": [
+    {
+      "source": "/:f(zalo_?verifier[^/]+\\.html)",
+      "destination": "https://nwaptvcdiuiginzsbfxn.supabase.co/functions/v1/inbox/:f"
+    },
+    {
+      "source": "/zalo/webhook",
+      "destination": "https://nwaptvcdiuiginzsbfxn.supabase.co/functions/v1/inbox/webhook/zalo"
+    },
+    {
+      "source": "/zalo/callback",
+      "destination": "https://nwaptvcdiuiginzsbfxn.supabase.co/functions/v1/inbox/zalo/callback"
+    },
+    {
+      "source": "/facebook/webhook",
+      "destination": "https://nwaptvcdiuiginzsbfxn.supabase.co/functions/v1/inbox/webhook/facebook"
+    }
+  ]
+}
