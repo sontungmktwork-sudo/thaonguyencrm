@@ -1,7 +1,7 @@
 import { pickSerials } from './goods.js';
 import { newRef, isNetErr, queueSale, badgeQ, offlineBox, syncQ, showCart, showThanks, openCustomerScreen } from './more3.js';
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
-import { tierOf } from './core.js';
+import { tierOf, parseScale, saveSnap, readSnap } from './core.js';
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl } from './core.js';
 
 const KEY = 'tnbh-pos-v2';
@@ -81,7 +81,9 @@ let root, keyHandler, clockT;
 export async function renderPOS(main) {
   root = main; P = load();
   await ensure('p', 'c');
-  [PB, PBI, SHIP, PU] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok), sb.from('bh_product_units').select('*').order('rate').then(ok)]).catch(() => [[], [], [], []]);
+  const SN = S.offline ? (readSnap() || {}) : null;
+  if (SN) { [PB, PBI, SHIP, PU] = [SN.pb || [], SN.pbi || [], SN.ship || [], SN.pu || []]; } else
+  [PB, PBI, SHIP, PU] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok), sb.from('bh_product_units').select('*').order('rate').then(ok)]).then(r => { saveSnap({ pb: r[0], pbi: r[1], ship: r[2], pu: r[3] }); return r; }).catch(() => { const s = readSnap() || {}; return [s.pb || [], s.pbi || [], s.ship || [], s.pu || []]; });
   main.innerHTML = `<div class="pos" id="pos">
     <header class="ptop">
       <div class="srch psrch">${icon('search')}<input id="psq" placeholder="Tìm hàng hóa (F3)" autocomplete="off" enterkeyhint="search"><button class="sbtn" id="pscan" title="Quét mã vạch">${icon('scan')}</button></div>
@@ -99,10 +101,10 @@ export async function renderPOS(main) {
     html: p => `<div class="pirow">${p.image ? `<img class="pith" src="${imgUrl(p.image)}" alt="">` : ''}<span class="grow">${esc(p.name)}</span><b>${money(priceFor(p, T()))}</b></div>`,
     sub: p => `${esc(p.code)}${p.barcode ? ' · ' + esc(p.barcode) : ''} · Tồn: ${p.track_stock ? qtyF(p.stock) : '—'}`,
     openOnFocus: false, max: 40,
-    onEnter: v => { const u = PU.find(x => x.barcode && x.barcode === v.trim()); if (u) { const p = S.products.find(x => x.id === u.product_id); if (p) { add(p, 1, u); q.value = ''; return true; } } const p = byCode(v); if (p) { add(p); q.value = ''; return true; } if (v.trim().length >= 4) { bySerial(v.trim()).then(ok2 => { if (ok2) q.value = ''; }); } return false; },
+    onEnter: v => { const sc = parseScale(v); if (sc) { add(sc.p, sc.qty); q.value = ''; return true; } const u = PU.find(x => x.barcode && x.barcode === v.trim()); if (u) { const p = S.products.find(x => x.id === u.product_id); if (p) { add(p, 1, u); q.value = ''; return true; } } const p = byCode(v); if (p) { add(p); q.value = ''; return true; } if (v.trim().length >= 4) { bySerial(v.trim()).then(ok2 => { if (ok2) q.value = ''; }).catch(() => {}); } return false; },
     onPick: p => { add(p); q.value = ''; q.focus(); }
   });
-  $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = byCode(c); if (p) add(p); else if (!await bySerial(c)) toast('Không có hàng mã ' + c, true); };
+  $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const sc = parseScale(c); if (sc) return add(sc.p, sc.qty); const p = byCode(c); if (p) add(p); else if (!await bySerial(c).catch(() => false)) toast('Không có hàng mã ' + c, true); };
   $('#pmenu').onclick = () => {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>

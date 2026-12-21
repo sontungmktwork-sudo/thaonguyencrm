@@ -1,5 +1,6 @@
 // Mua hàng: Hóa đơn đầu vào, Mua dịch vụ
 import { S, sb, ok, rpc, $, $$, esc, money, parseMoney, can, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, ensure, loadSuppliers, dt, exportXlsx, busy, badge, stBadge, icon, moneyInputs, listPage, kvGrid, TIME_FILTER, startOf, endOf } from './core.js';
+import { addPrint, printService } from './print.js';
 import { noPerm } from './goods.js';
 
 const sumBy = (l, f) => l.reduce((s, r) => s + (+f(r) || 0), 0);
@@ -69,6 +70,7 @@ export async function pageServices(m) {
     foot: l => { const d = l.filter(r => r.status === 'done'); return ['', '', '', '', money(sumBy(d, r => r.total)), money(sumBy(d, r => r.paid)), '']; },
     emptyTitle: 'Chưa có phiếu mua dịch vụ', empty: 'Ghi lại các khoản mua dịch vụ: tiền điện, internet, thuê vận chuyển, sửa chữa… (không nhập kho). Số tiền được tính vào chi phí và công nợ nhà cung cấp.',
     detail: (r, box, reload) => {
+      setTimeout(() => addPrint(box, () => printService(r)), 0);
       box.innerHTML = `<div class="dtitle">${esc(r.code)} ${stBadge(r.status)}</div>${kvGrid([['Nhà cung cấp', esc(r.supplier_name)], ['Thời gian', dt(r.created_at)], ['Người tạo', esc(nameOf(r.staff))], ['Phương thức', METHODS[r.method] || ''], ['Ghi chú', esc(r.note || '—')]])}
         ${table(r.items, [{ t: 'Dịch vụ', k: 'name' }, { t: 'Thành tiền', n: 1, r: i => money(i.amount) }]).html}<div class="totals"><div class="big"><span>Tổng tiền</span><b>${money(r.total)}</b></div><div><span>Đã trả</span><b>${money(r.paid)}</b></div>${r.total > r.paid ? `<div class="red"><span>Còn nợ</span><b>${money(r.total - r.paid)}</b></div>` : ''}</div>
         ${r.status === 'done' ? '<div class="dact"><button class="btn danger ghost" id="shuy">Hủy phiếu</button></div>' : ''}`;

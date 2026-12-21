@@ -119,3 +119,33 @@ export function showCart(t, c) {
     sub: c ? c.sub : 0, disc: c ? c.disc : 0, need: c ? c.need : 0, paid: c ? c.paid : 0, change: c ? Math.max(0, c.paid - c.need) : 0, qr, bank: (sh.bank || {}).name || '' });
 }
 export function showThanks(total) { thanksAt = Date.now(); post({ type: 'thanks', shop: S.shop.name || 'Cửa hàng', total, footer: S.shop.footer || 'Cảm ơn quý khách, hẹn gặp lại!' }); }
+
+// ======================= SAO LƯU DỮ LIỆU =======================
+const BK = [['Hàng hóa', 'bh_products'], ['Nhóm hàng', 'bh_categories'], ['Khách hàng', 'bh_customers'], ['Nhà cung cấp', 'bh_suppliers'], ['Hóa đơn', 'bh_invoices'], ['Chi tiết hóa đơn', 'bh_invoice_items'],
+  ['Trả hàng', 'bh_returns'], ['Đặt hàng', 'bh_orders'], ['Nhập hàng', 'bh_purchases'], ['Chi tiết nhập hàng', 'bh_purchase_items'], ['Trả hàng nhập', 'bh_purchase_returns'], ['Sổ quỹ', 'bh_cash'],
+  ['Kiểm kho', 'bh_checks'], ['Xuất hủy', 'bh_writeoffs'], ['Thẻ kho', 'bh_moves'], ['Chi nhánh', 'bh_branches'], ['Tồn theo chi nhánh', 'bh_branch_stock'], ['Chuyển hàng', 'bh_transfers'],
+  ['Lô hạn dùng', 'bh_lots'], ['Serial IMEI', 'bh_serials'], ['Bảo hành', 'bh_warranty_claims'], ['Đặt hàng nhập', 'bh_purchase_orders'], ['Mua dịch vụ', 'bh_services'], ['Khuyến mại', 'bh_promotions'], ['Voucher', 'bh_vouchers']];
+export async function backupBox(el) {
+  let last = null; try { last = localStorage.getItem('tnbh-backup-at'); } catch (e) { /* bỏ qua */ }
+  el.innerHTML = `<div class="card"><h2>Sao lưu dữ liệu</h2>
+    <p>Tải toàn bộ dữ liệu cửa hàng về máy thành một file Excel (mỗi loại dữ liệu một trang tính): hàng hóa, khách hàng, hóa đơn, nhập hàng, sổ quỹ, thẻ kho…</p>
+    <p class="mute small">Nên sao lưu mỗi tuần và cất file ở nơi an toàn (Google Drive, USB). ${last ? 'Lần sao lưu gần nhất trên máy này: <b>' + new Date(last).toLocaleString('vi-VN') + '</b>.' : 'Máy này chưa sao lưu lần nào.'}</p>
+    <div class="mfoot"><button class="btn pri" id="bkgo">Tải bản sao lưu</button></div><p class="mute small" id="bkst"></p></div>`;
+  $('#bkgo', el).onclick = async e => {
+    busy(e.target, true); const stEl = $('#bkst', el); const sheets = [];
+    try {
+      const { fetchAll, exportBook } = await import('./core.js');
+      for (const [name, tb] of BK) {
+        stEl.textContent = 'Đang tải: ' + name + '…';
+        let rows = [];
+        try { rows = await fetchAll(() => sb.from(tb).select('*').order(tb === 'bh_branch_stock' ? 'product_id' : 'id')); } catch (er) { rows = [{ 'Lỗi': er.message }]; }
+        sheets.push([name, rows.map(r => { const o = {}; for (const [k, v] of Object.entries(r)) if (k !== 'user_id') o[k] = v !== null && typeof v === 'object' ? JSON.stringify(v) : v; return o; })]);
+      }
+      stEl.textContent = 'Đang tạo file…';
+      await exportBook('sao-luu-' + (S.shop.name || 'cua-hang').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\W+/g, '-').toLowerCase() + '-' + new Date().toISOString().slice(0, 10), sheets);
+      try { localStorage.setItem('tnbh-backup-at', new Date().toISOString()); } catch (er) { /* bỏ qua */ }
+      stEl.textContent = `Đã tải xong ${sheets.length} loại dữ liệu, ${sheets.reduce((s, x) => s + x[1].length, 0)} dòng.`; toast('Đã tải bản sao lưu');
+    } catch (er) { fail(er); stEl.textContent = ''; }
+    busy(e.target, false);
+  };
+}

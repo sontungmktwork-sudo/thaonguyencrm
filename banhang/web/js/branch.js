@@ -1,5 +1,6 @@
 // Nhiều chi nhánh: chuyển hàng, thiết lập chi nhánh, tồn theo chi nhánh
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, badge, listPage, kvGrid, TIME_FILTER, startOf, endOf, table, loadBranches, branchName, myBranches, loadProducts } from './core.js';
+import { addPrint, printTransfer } from './print.js';
 import { docEditor, noPerm } from './goods.js';
 
 const TST = { tam: ['Phiếu tạm', ''], dang_chuyen: ['Đang chuyển', 'amber'], da_nhan: ['Đã nhận', 'green'], huy: ['Đã hủy', 'red'] };
@@ -29,6 +30,7 @@ export async function pageTransfers(m, qs) {
       { t: 'Trạng thái', r: r => badge(...TST[r.status]) }].filter(Boolean),
     empty: 'Chưa có phiếu chuyển hàng. Bấm "+ Chuyển hàng" để chuyển hàng từ chi nhánh này sang chi nhánh khác.',
     detail: (r, box, reload) => {
+      setTimeout(() => addPrint(box, () => printTransfer(r)), 0);
       const canRecv = r.status === 'dang_chuyen' && r.to_branch === S.branch, mine = r.from_branch === S.branch;
       box.innerHTML = `<div class="dtitle">${esc(r.code)} ${badge(...TST[r.status])}</div>
         ${kvGrid([['Từ chi nhánh', esc(branchName(r.from_branch))], ['Tới chi nhánh', esc(branchName(r.to_branch))], ['Người tạo', esc(nameOf(r.staff))], ['Ngày tạo', dt(r.created_at)], r.sent_at && ['Ngày chuyển', dt(r.sent_at)], r.recv_at && ['Người nhận', esc(nameOf(r.recv_staff)) + ' · ' + dt(r.recv_at)]])}

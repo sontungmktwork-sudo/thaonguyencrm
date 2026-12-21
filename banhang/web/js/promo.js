@@ -1,5 +1,6 @@
 // Khuyến mại, Voucher, Tích điểm, Thu khác, Đặt hàng nhập, Lịch sử thao tác
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, picker, ensure, loadProducts, loadCats, loadSuppliers, catName, dt, exportXlsx, busy, badge, icon, moneyInputs, listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, emptyState, printHtml, METHODS } from './core.js';
+import { addPrint, printPO } from './print.js';
 import { noPerm, docEditor } from './goods.js';
 
 export const PKIND = { invoice_discount: 'Hóa đơn – Giảm giá hóa đơn', invoice_gift: 'Hóa đơn – Tặng hàng', item_discount: 'Hàng hóa – Giảm giá hàng', buy_get: 'Hàng hóa – Mua hàng tặng hàng' };
@@ -201,6 +202,7 @@ export async function pagePurchaseOrders(m, qs) {
     empty: 'Phiếu đặt hàng nhập giúp ghi lại hàng đã đặt với nhà cung cấp, khi hàng về bấm “Nhập hàng” để tạo phiếu nhập.',
     detail: (r, box, reload) => {
       const open = ['tam', 'da_dat'].includes(r.status);
+      setTimeout(() => addPrint(box, () => printPO(r)), 0);
       box.innerHTML = `<div class="dtitle">${esc(r.code)} ${badge(...POST[r.status])}</div>${kvGrid([['Nhà cung cấp', esc(r.supplier_name || '—')], ['Người tạo', esc(nameOf(r.staff))], ['Ngày nhập dự kiến', r.expected_at ? r.expected_at.split('-').reverse().join('/') : '—'], ['Phiếu nhập', esc(r.purchase_code || '—')], ['Ghi chú', esc(r.note || '—')]])}
         ${table(r.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) }, { t: 'Đơn giá', n: 1, r: i => money(i.cost) }, { t: 'Thành tiền', n: 1, r: i => money(i.cost * i.qty) }]).html}
         <div class="totals"><div class="big"><span>Tổng tiền hàng</span><b>${money(r.total)}</b></div></div>

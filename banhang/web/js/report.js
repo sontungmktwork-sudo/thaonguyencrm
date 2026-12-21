@@ -144,7 +144,7 @@ const otherCost = R => (R.cashCat || []).filter(x => x.kind === 'chi' && !['Chi 
 const CV = { tab: 'shop' };
 export async function pageSettings(m) {
   const want = sessionStorage.getItem('tnbh-set-tab'); if (want) { CV.tab = want; sessionStorage.removeItem('tnbh-set-tab'); }
-  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['cn', 'Chi nhánh'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
+  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['cn', 'Chi nhánh'], ['bk', 'Sao lưu dữ liệu'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
   if (!tabs.find(t => t[0] === CV.tab)) CV.tab = 'me';
   m.innerHTML = `<div class="page"><div class="phead"><h1>Thiết lập</h1></div><div class="tabs">${tabs.map(([k, l]) => `<button class="tab${CV.tab === k ? ' on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="sbody"></div></div>`;
   $$('.tab', m).forEach(b => b.onclick = () => { CV.tab = b.dataset.t; pageSettings(m); });
@@ -157,8 +157,19 @@ export async function pageSettings(m) {
       <h2 class="span2">Bán hàng</h2>
       <label class="chk span2"><input type="checkbox" name="neg" ${sh.allowNegative !== false ? 'checked' : ''}> Cho phép bán hàng khi hết tồn kho</label>
       <label class="f"><span>Chế độ bán mặc định</span><select name="mode">${[['nhanh', 'Bán nhanh'], ['thuong', 'Bán thường'], ['giao', 'Bán giao hàng']].map(([k, l]) => `<option value="${k}"${(sh.posMode || 'nhanh') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${(() => { const sc = sh.scale || {}; return `<h2 class="span2">Cân điện tử</h2>
+      <label class="chk span2"><input type="checkbox" name="sc_on" ${sc.enabled ? 'checked' : ''}> Đọc mã vạch in từ cân điện tử (hàng cân ký: rau, thịt, trái cây…)</label>
+      <label class="f"><span>Đầu mã (prefix)</span><input name="sc_pre" value="${esc(sc.prefix || '20')}" inputmode="numeric"></label>
+      <label class="f"><span>Mã vạch chứa</span><select name="sc_mode"><option value="weight"${sc.mode !== 'price' ? ' selected' : ''}>Khối lượng</option><option value="price"${sc.mode === 'price' ? ' selected' : ''}>Thành tiền</option></select></label>
+      <label class="f"><span>Số chữ số mã hàng</span><input name="sc_cl" value="${sc.codeLen || 5}" inputmode="numeric"></label>
+      <label class="f"><span>Số chữ số khối lượng / tiền</span><input name="sc_vl" value="${sc.valLen || 5}" inputmode="numeric"></label>
+      <label class="f"><span>Đơn vị khối lượng trên mã</span><select name="sc_unit"><option value="3"${(sc.decimals ?? 3) == 3 ? ' selected' : ''}>Gam (→ kg)</option><option value="2"${sc.decimals == 2 ? ' selected' : ''}>10 gam</option><option value="0"${sc.decimals == 0 ? ' selected' : ''}>Kg</option></select></label>
+      <p class="mute small span2">Mã cân dạng EAN-13: [đầu mã][mã hàng][khối lượng hoặc tiền][số kiểm tra]. Mã hàng trên cân = mã vạch của hàng trong phần mềm, hoặc phần số của mã hàng (vd SP000123 → 00123). Đơn vị tính của hàng nên để "kg".</p>`; })()}
       <div class="span2 mfoot"><button class="btn pri" id="shs">Lưu</button></div></form>`;
-    $('#shf').onsubmit = e => { e.preventDefault(); const f = e.target; saveShop({ name: f.elements.name.value.trim(), address: f.elements.address.value.trim(), phone: f.elements.phone.value.trim(), allowNegative: f.elements.neg.checked, posMode: f.elements.mode.value }, $('#shs')); };
+    $('#shf').onsubmit = e => { e.preventDefault(); const f = e.target; saveShop({ name: f.elements.name.value.trim(), address: f.elements.address.value.trim(), phone: f.elements.phone.value.trim(), allowNegative: f.elements.neg.checked, posMode: f.elements.mode.value,
+      scale: { enabled: f.elements.sc_on.checked, prefix: f.elements.sc_pre.value.replace(/\D/g, '') || '20', mode: f.elements.sc_mode.value, codeLen: Math.max(3, Math.min(7, parseInt(f.elements.sc_cl.value) || 5)), valLen: Math.max(3, Math.min(7, parseInt(f.elements.sc_vl.value) || 5)), decimals: +f.elements.sc_unit.value } }, $('#shs')); };
+  } else if (CV.tab === 'bk') {
+    const { backupBox } = await import('./more3.js'); await backupBox(b);
   } else if (CV.tab === 'cn') {
     const { branchSettings } = await import('./branch.js'); await branchSettings(b);
   } else if (CV.tab === 'sur') {
@@ -166,6 +177,7 @@ export async function pageSettings(m) {
   } else if (CV.tab === 'print') {
     b.innerHTML = `<form class="card fgrid" id="prf"><h2 class="span2">Mẫu in hóa đơn</h2>
       <label class="f"><span>Khổ giấy in</span><select name="paper">${[['80mm', 'Máy in nhiệt K80'], ['58mm', 'Máy in nhiệt K58'], ['A5', 'Khổ A5'], ['A4', 'Khổ A4']].map(([k, l]) => `<option value="${k}"${(sh.paper || '80mm') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Khổ in phiếu nhập, kiểm kho, chuyển hàng…</span><select name="docpaper">${[['A4', 'Khổ A4'], ['A5', 'Khổ A5'], ['80mm', 'Máy in nhiệt K80']].map(([k, l]) => `<option value="${k}"${(sh.docPaper || 'A4') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Lời chào cuối hóa đơn</span><input name="footer" value="${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}"></label>
       <label class="f span2"><span>Dòng thông tin thêm đầu hóa đơn (vd: website, fanpage)</span><input name="header" value="${esc(sh.header || '')}"></label>
       <div class="span2 chks"><label class="chk"><input type="checkbox" name="logo" ${sh.printLogo !== false ? 'checked' : ''}> In logo cửa hàng</label><label class="chk"><input type="checkbox" name="staff" ${sh.printStaff !== false ? 'checked' : ''}> In tên thu ngân</label><label class="chk"><input type="checkbox" name="qr" ${sh.printQr !== false ? 'checked' : ''}> In mã QR chuyển khoản</label></div>
@@ -180,7 +192,7 @@ export async function pageSettings(m) {
     let logo = sh.logo || '';
     $('#lgf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { logo = await uploadImage(f); $('.imgup.sm').innerHTML = `<img src="${imgUrl(logo)}" alt="">`; } catch (er) { fail(er); } };
     $('#prv').onclick = () => printHtml(receiptHtml({ code: 'HD000000', created_at: new Date().toISOString(), staff: S.me.username, customer_name: 'Khách lẻ', subtotal: 60000, discount: 0, total: 60000, paid: 60000, method: 'tien_mat', cod: 0, ship_fee: 0 }, [{ name: 'Hàng mẫu', qty: 2, price: 30000, discount: 0 }]), { size: $('[name=paper]').value });
-    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
+    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), docPaper: g('docpaper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
   } else {
     b.innerHTML = `<div class="card">${`<div class="kvg"><div><span>Họ tên</span><b>${esc(S.me.name)}</b></div><div><span>Tên đăng nhập</span><b>${esc(S.me.username)}</b></div><div><span>Vai trò</span><b>${ROLES[S.me.role]}</b></div></div>`}</div>
       <form class="card" id="pwf"><h2>Đổi mật khẩu</h2><label class="f"><span>Mật khẩu hiện tại</span><input type="password" name="o" required autocomplete="current-password"></label>

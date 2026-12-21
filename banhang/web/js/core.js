@@ -5,7 +5,7 @@ export const DOMAIN = 'tn-banhang.app';
 export const emailOf = u => u + '@' + DOMAIN;
 
 let KEY = '';
-try { KEY = (await fetch(FN + '/config').then(r => r.json())).key; } catch (e) { /* mạng lỗi */ }
+try { KEY = (await fetch(FN + '/config').then(r => r.json())).key; try { localStorage.setItem('tnbh-key', KEY); } catch (e2) { /* bỏ qua */ } } catch (e) { try { KEY = localStorage.getItem('tnbh-key'); } catch (e2) { /* bỏ qua */ } }
 export const ONLINE = !!KEY;
 export const sb = KEY ? window.supabase.createClient(SUPABASE_URL, KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'tn-banhang-auth' } }) : null;
 
@@ -93,6 +93,18 @@ export async function loadShop() {
   S.shop = g('shop') || {}; S.tiers = g('tiers') || null; return S.shop;
 }
 // Hạng thành viên theo tổng tiền đã mua
+// Mã vạch cân điện tử → { p, qty } hoặc null
+export function parseScale(code) {
+  const sc = S.shop.scale; if (!sc || !sc.enabled) return null;
+  const v = String(code || '').trim(), pre = sc.prefix || '20', cl = sc.codeLen || 5, vl = sc.valLen || 5;
+  if (!/^\d+$/.test(v) || !v.startsWith(pre) || v.length < pre.length + cl + vl) return null;
+  const pc = v.substr(pre.length, cl), val = parseInt(v.substr(pre.length + cl, vl), 10);
+  const n = parseInt(pc, 10);
+  const p = S.products.find(x => x.active && (x.barcode === pc || x.code === pc)) || S.products.find(x => x.active && /\d/.test(x.code) && parseInt(x.code.replace(/\D/g, ''), 10) === n);
+  if (!p || !(val > 0)) return null;
+  const qty = sc.mode === 'price' ? (p.price > 0 ? Math.round(val / p.price * 1000) / 1000 : 0) : val / Math.pow(10, sc.decimals ?? 3);
+  return qty > 0 ? { p, qty, amount: sc.mode === 'price' ? val : null } : null;
+}
 export const tierOf = c => { const T = S.tiers; if (!c || !T || !T.enabled || !T.list) return null; let best = null; for (const t of T.list) if ((+c.total_spent || 0) >= (t.min || 0) && (!best || (t.min || 0) >= (best.min || 0))) best = t; return best; };
 export const ensure = async (...k) => Promise.all(k.map(x => (x === 'p' && !S.loaded.p) ? loadProducts() : (x === 'c' && !S.loaded.c) ? loadCustomers() : (x === 's' && !S.loaded.s) ? loadSuppliers() : null));
 export const catName = id => (S.cats.find(c => c.id === id) || {}).name || '';
@@ -208,6 +220,25 @@ export function loadScript(src) {
   return loaded[src];
 }
 export const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+// Nhiều trang tính: sheets = [[tên, rows], ...]
+export async function exportBook(name, sheets) {
+  await loadScript(XLSX_URL);
+  const wb = window.XLSX.utils.book_new();
+  sheets.forEach(([n, rows]) => window.XLSX.utils.book_append_sheet(wb, window.XLSX.utils.json_to_sheet(rows.length ? rows : [{ '': 'Không có dữ liệu' }]), String(n).slice(0, 31)));
+  window.XLSX.writeFile(wb, name + '.xlsx');
+}
+export const fetchAll = q => all(q);
+// Ảnh chụp dữ liệu để mở được màn hình bán hàng khi mất mạng
+const SNAP = 'tnbh-snap';
+export function saveSnap(extra = {}) {
+  try {
+    const old = readSnap() || {};
+    const cus = S.customers.map(c => ({ id: c.id, code: c.code, name: c.name, phone: c.phone, debt: c.debt, debt_limit: c.debt_limit, total_spent: c.total_spent, points: c.points, grp: c.grp, pricebook_id: c.pricebook_id, address: c.address }));
+    localStorage.setItem(SNAP, JSON.stringify({ ...old, ...extra, at: new Date().toISOString(), me: S.me, staff: S.staff, shop: S.shop, tiers: S.tiers, cats: S.cats, branches: S.branches, branch: S.branch, multi: S.multi, products: S.products, customers: cus }));
+  } catch (e) { /* bộ nhớ đầy: bỏ qua */ }
+}
+export function readSnap() { try { return JSON.parse(localStorage.getItem(SNAP)); } catch (e) { return null; } }
+export const isOfflineErr = e => !navigator.onLine || /Failed to fetch|NetworkError|Load failed|fetch failed|Mất mạng/i.test(String(e && (e.message || e)));
 export async function exportXlsx(name, rows) {
   await loadScript(XLSX_URL);
   const ws = window.XLSX.utils.json_to_sheet(rows); const wb = window.XLSX.utils.book_new();
@@ -269,7 +300,7 @@ export function receiptHtml(inv, items) {
   <div class="s">Khách: ${esc(inv.customer_name)}${inv.customer_phone ? ' – ' + esc(inv.customer_phone) : ''}</div>
   ${sh.printStaff !== false ? `<div class="s">Thu ngân: ${esc(nameOf(inv.staff))}</div>` : ''}
   <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>
-  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}${i.serials && i.serials.length ? '<br><span class="s">SN: ' + esc(i.serials.join(', ')) + '</span>' : ''}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
+  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}${i.serials && i.serials.length ? '<br><span class="s">SN: ' + esc(i.serials.join(', ')) + '</span>' : ''}${(() => { const pw = S.products.find(x => x.id === i.product_id); return pw && pw.warranty_months > 0 ? '<br><span class="s">Bảo hành: ' + pw.warranty_months + ' tháng</span>' : ''; })()}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
   </tbody></table><div class="line"></div>
   <table><tr><td>Tổng tiền hàng</td><td class="r">${money(inv.subtotal)}</td></tr>
   ${inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0) > 0 ? `<tr><td>Giảm giá</td><td class="r">-${money(inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0))}</td></tr>` : ''}
