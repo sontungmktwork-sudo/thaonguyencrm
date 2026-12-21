@@ -109,7 +109,7 @@ export async function renderPOS(main) {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>
       <a href="#/vandon">${icon('truck')}<span>Vận đơn</span></a><a href="#/trahang">${icon('undo')}<span>Trả hàng</span></a>${can('baocao') ? `<a href="#/baocao?t=cuoingay">${icon('chart')}<span>Báo cáo cuối ngày</span></a>` : ''}
-      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a><a href="#" id="mkhach">${icon('users')}<span>Màn hình khách</span></a><a href="#" id="moff">${icon('upload')}<span>Hóa đơn chờ đồng bộ</span></a></div>`);
+      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a><a href="#/chotca">${icon('wallet')}<span>Chốt ca</span></a><a href="#" id="mkhach">${icon('users')}<span>Màn hình khách</span></a><a href="#" id="moff">${icon('upload')}<span>Hóa đơn chờ đồng bộ</span></a></div>`);
     $('#mkhach', sh).onclick = e => { e.preventDefault(); openCustomerScreen(); };
     $('#moff', sh).onclick = e => { e.preventDefault(); setTimeout(offlineBox, 50); };
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));

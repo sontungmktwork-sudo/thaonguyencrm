@@ -43,7 +43,7 @@ export async function pickSerials(p, chosen = []) {
 export async function docEditor(m, cfg) {
   await ensure('p');
   const D = cfg.init || { items: [] };
-  m.innerHTML = `<div class="page doc"><div class="phead"><h1><a href="${cfg.back}" class="back">‹</a> ${cfg.title}</h1><div class="pact">${cfg.allowAll ? '<button class="btn" id="dall">Thêm tất cả hàng</button>' : ''}</div></div>
+  m.innerHTML = `<div class="page doc"><div class="phead"><h1><a href="${cfg.back}" class="back">‹</a> ${cfg.title}</h1><div class="pact"><button class="btn" id="dimp" title="Thêm nhiều dòng hàng từ file Excel">Nhập từ file</button><button class="btn ghost" id="dtpl">File mẫu</button><input type="file" id="dimpf" accept=".xlsx,.xls,.csv" hidden>${cfg.allowAll ? '<button class="btn" id="dall">Thêm tất cả hàng</button>' : ''}</div></div>
     <div class="grid2 wide-l"><div class="card"><div class="row"><div class="srch grow">${icon('search')}<input id="dq" placeholder="Tìm hàng hóa theo mã, tên hoặc mã vạch (F3)"></div><button class="btn icon" id="dscan" title="Quét mã">${icon('scan')}</button></div><div id="ditems"></div></div>
     <div class="card dside" id="dside"></div></div></div>`;
   const plist = () => S.products.filter(p => p.active && (!cfg.filterP || cfg.filterP(p)));
@@ -73,6 +73,29 @@ export async function docEditor(m, cfg) {
     onEnter: v => { const p = S.products.find(x => x.barcode === v || x.code === v.toUpperCase()); if (p) { addP(p); $('#dq').value = ''; return true; } return false; }, onPick: p => { addP(p); $('#dq').value = ''; } });
   $('#dscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = S.products.find(x => x.barcode === c || x.code === c.toUpperCase()); if (p) addP(p); else toast('Không có hàng mã ' + c, true); };
   const da = $('#dall'); if (da) da.onclick = () => { plist().forEach(p => { if (!D.items.find(i => i.p.id === p.id)) { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : null; }); D.items.push(n); } }); drawItems(); drawSide(); };
+  // Nhập dòng hàng từ Excel: cột "Mã hàng" (hoặc "Mã vạch"), "Số lượng", "Đơn giá" (nếu phiếu có giá)
+  const qc = cfg.cols[0], mc = cfg.cols.find(c => c.type === 'money');
+  $('#dtpl').onclick = () => exportXlsx('mau-nhap-dong-hang', plist().slice(0, 3).map(p => ({ 'Mã hàng': p.code, 'Tên hàng (không bắt buộc)': p.name, [qc.t]: 1, ...(mc ? { [mc.t]: mc.def ? mc.def(p) : 0 } : {}) })));
+  $('#dimp').onclick = () => $('#dimpf').click();
+  $('#dimpf').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try {
+      const rows = await readXlsx(f), miss = []; let n = 0;
+      const pick = (r, ...ks) => { for (const k of ks) for (const kk of Object.keys(r)) if (kk.trim().toLowerCase() === k.toLowerCase() && String(r[kk]).trim() !== '') return r[kk]; return undefined; };
+      for (const r of rows) {
+        const code = String(pick(r, 'Mã hàng', 'Mã', 'Mã vạch', 'code', 'barcode') ?? '').trim(); if (!code) continue;
+        const p = plist().find(x => x.code.toUpperCase() === code.toUpperCase() || (x.barcode && x.barcode === code)); if (!p) { miss.push(code); continue; }
+        const qv = parseQty(String(pick(r, qc.t, 'Số lượng', 'SL', 'Thực tế', 'qty') ?? '1')); if (!(qv > 0) && qc.k !== 'actual') continue;
+        let it = D.items.find(i => i.p.id === p.id);
+        if (!it) { it = { p }; cfg.cols.forEach(c => { it[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); }); D.items.push(it); }
+        it[qc.k] = qv;
+        if (mc) { const mv = pick(r, mc.t, 'Đơn giá', 'Giá', 'Giá nhập', 'cost', 'price'); if (mv !== undefined) it[mc.k] = parseMoney(String(mv)); }
+        n++;
+      }
+      drawItems(); drawSide();
+      toast(`Đã thêm ${n} dòng hàng${miss.length ? ` – không tìm thấy ${miss.length} mã: ${miss.slice(0, 5).join(', ')}${miss.length > 5 ? '…' : ''}` : ''}`, !!miss.length);
+    } catch (er) { fail(er); }
+  };
   const kh = e => { if (!$('#dq')) return document.removeEventListener('keydown', kh); if (e.key === 'F3') { e.preventDefault(); $('#dq').focus(); } };
   document.addEventListener('keydown', kh);
   drawItems(); drawSide();
@@ -150,6 +173,7 @@ async function productDetail(p, box, after) {
         ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
         ${p.family ? `<h3>Hàng cùng loại</h3>${table(S.products.filter(x => x.family === p.family), [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên', k: 'name' }, { t: 'Giá bán', n: 1, r: x => money(x.price) }, { t: 'Tồn kho', n: 1, r: x => qtyF(x.stock) }]).html}` : ''}
         ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
+      ...(p.kind === 'hang' ? [['bom', 'Định lượng', async el => { const { bomHtml } = await import('./batch5.js'); await bomHtml(p, el); }]] : []),
       ...(p.kind === 'hang' && p.track_lot ? [['lots', 'Lô - Hạn sử dụng', async el => { const { lotsHtml } = await import('./extra.js'); el.innerHTML = await lotsHtml(p); }]] : []),
       ...(p.kind === 'hang' && p.track_serial ? [['serials', 'Serial/IMEI', async el => { const { serialsHtml } = await import('./extra.js'); el.innerHTML = await serialsHtml(p); }]] : []),
       ...(p.kind === 'hang' && S.multi ? [['bstock', 'Tồn kho chi nhánh', async el => { const { branchStockHtml } = await import('./branch.js'); el.innerHTML = await branchStockHtml(p); }]] : []),

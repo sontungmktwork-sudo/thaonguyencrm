@@ -270,9 +270,9 @@ export function printHtml(body, { size = '80mm' } = {}) {
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
   const w = size === '80mm' ? '72mm' : size === '58mm' ? '50mm' : 'auto';
-  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>In</title><style>
+  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>In</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap"><style>
     @page{size:${size === 'A4' ? 'A4' : size === 'A5' ? 'A5' : size + ' auto'};margin:${size === 'A4' || size === 'A5' ? '12mm' : '3mm'}}
-    body{font-family:Arial,Helvetica,sans-serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
+    body{font-family:'Be Vietnam Pro',Arial,Helvetica,sans-serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
     h1{font-size:16px;margin:0 0 2px;text-align:center}.c{text-align:center}.r{text-align:right}.b{font-weight:700}.s{font-size:11px}
     table{width:100%;border-collapse:collapse}td,th{padding:3px 0;vertical-align:top}th{text-align:left;border-bottom:1px dashed #000}
     .line{border-top:1px dashed #000;margin:6px 0}.big{font-size:15px}img{display:block;margin:6px auto;max-width:180px}
@@ -280,9 +280,8 @@ export function printHtml(body, { size = '80mm' } = {}) {
   </style></head><body>${body}</body></html>`);
   f.contentDocument.close();
   const go = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); };
-  const imgs = [...f.contentDocument.images];
-  if (!imgs.length) setTimeout(go, 50);
-  else Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))).then(go);
+  const imgs = [...f.contentDocument.images], fonts = f.contentDocument.fonts ? f.contentDocument.fonts.ready : Promise.resolve();
+  Promise.race([Promise.all([fonts, ...imgs.map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))]), new Promise(r => setTimeout(r, 1500))]).then(() => setTimeout(go, 50));
 }
 export function qrUrl(amount, info) {
   const b = S.shop.bank || {};

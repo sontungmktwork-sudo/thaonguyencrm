@@ -36,6 +36,8 @@ export async function pageDashboard(m) {
     <div class="card">${on || online ? `<div class="alert">${icon('bell')}<div>${online ? `<a href="#/dathang">Có <b>${online}</b> đơn đặt online mới cần xử lý.</a>` : ''}${on ? `<a href="#/hanghoa?f=low">Có <b>${on}</b> hàng dưới định mức tồn cần nhập thêm.</a>` : ''}</div></div>` : ''}
       <h2 class="dh">Hoạt động gần đây</h2>${d.recent.length ? `<div class="tl">${d.recent.map(a => `<div class="tli"><span class="tld ${a.k}">${icon(a.k === 'ban' ? 'cart' : a.k === 'tra' ? 'undo' : 'truck')}</span><div><a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${esc(nameOf(a.staff))}</a> vừa <a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${a.k === 'ban' ? 'bán đơn hàng' : a.k === 'tra' ? 'nhận trả hàng' : 'nhập hàng'}</a> với giá trị <b>${money(a.total)}</b><div class="mute small">${ago(a.t)}</div></div></div>`).join('')}</div>` : nodata()}</div>`;
   $$('.sc[data-tab]').forEach(a => a.addEventListener('click', () => sessionStorage.setItem('tnbh-set-tab', a.dataset.tab)));
+  import('./batch5.js').then(x => x.newDeviceAlerts()).then(l => { const c = $$('#dside .card')[1]; if (!l.length || !c) return;
+    c.insertAdjacentHTML('afterbegin', `<div class="alert">${icon('bell')}<div><b>Đăng nhập từ thiết bị mới</b>${l.map(x => `<a href="#/dangnhap">${esc(nameOf(x.username))} · ${esc(x.device)} · ${ago(x.at)}</a>`).join('')}<span class="mute small">Nếu không phải nhân viên của anh, hãy đổi mật khẩu tài khoản đó.</span></div></div>`); }).catch(() => {});
   const dows = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
   const drawChart = async () => {
     $$('#dby .tab').forEach(b => b.classList.toggle('on', b.dataset.b === D.by));
