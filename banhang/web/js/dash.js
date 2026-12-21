@@ -1,5 +1,5 @@
 // Tổng quan (kiểu KiotViet) + Sổ quỹ
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, can, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, shortD, barChart, exportXlsx, busy, badge, icon, listPage, kvGrid, TIME_FILTER, startOf, endOf, short } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, can, METHODS, FUNDS, printHtml, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, shortD, barChart, exportXlsx, busy, badge, icon, listPage, kvGrid, TIME_FILTER, startOf, endOf, short } from './core.js';
 import { noPerm } from './goods.js';
 
 const D = { mode: 'd30', by: 'day', top: 'rev' };
@@ -62,40 +62,53 @@ export async function pageDashboard(m) {
 // ======================= SỔ QUỸ =======================
 const QV = {};
 const CATS = { thu: ['Thu khác', 'Góp vốn', 'Thu từ nhân viên', 'Bán phế liệu', 'Thu nhập khác'], chi: ['Tiền điện', 'Tiền nước', 'Tiền mặt bằng', 'Lương nhân viên', 'Chi phí vận chuyển', 'Mua đồ dùng', 'Chi phí marketing', 'Chi khác'] };
+const FUND_LABEL = { tien_mat: 'Sổ quỹ tiền mặt', ngan_hang: 'Sổ quỹ ngân hàng', vi: 'Sổ quỹ ví điện tử', '': 'Tổng quỹ' };
+const PT = { kh: 'Khách hàng', ncc: 'Nhà cung cấp', nv: 'Nhân viên', dtgh: 'Đối tác giao hàng', khac: 'Khác' };
 export async function pageCash(m) {
   if (!can('quy')) return noPerm(m);
-  let open = 0;
+  if (QV.fund === undefined) QV.fund = 'tien_mat';
+  let open = 0, cats = [];
+  try { cats = [...new Set(ok(await sb.from('bh_cash').select('category').limit(5000)).map(x => x.category))].sort(); } catch (e) { /* bỏ qua */ }
   listPage(m, {
-    title: 'Sổ quỹ', state: QV, placeholder: 'Theo mã phiếu, nội dung, người nộp/nhận',
-    filters: [{ k: 'method', t: 'Quỹ tiền', type: 'radio', def: '', options: [['', 'Tổng quỹ'], ...Object.entries(METHODS).map(([k, l]) => [k, 'Quỹ ' + l.toLowerCase()])] }, { ...TIME_FILTER, def: 'month' },
-      { k: 'kind', t: 'Loại chứng từ', type: 'checks', def: ['thu', 'chi'], server: false, options: [['thu', 'Phiếu thu'], ['chi', 'Phiếu chi']] },
-      { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Đã thanh toán'], ['cancelled', 'Đã hủy']] },
-      { k: 'pt', t: 'Đối tượng nộp/nhận', type: 'select', def: '', server: false, options: [['', 'Tất cả'], ['kh', 'Khách hàng'], ['ncc', 'Nhà cung cấp'], ['nv', 'Nhân viên'], ['dtgh', 'Đối tác giao hàng'], ['khac', 'Khác']] }],
-    actions: `<button class="btn pri" id="qthu">+ Lập phiếu thu</button><button class="btn pri" id="qchi">+ Lập phiếu chi</button><button class="btn" id="qx">${icon('download')} Xuất file</button>`,
+    title: FUND_LABEL[QV.fund], key: 'soquy', state: QV, placeholder: 'Theo mã phiếu',
+    filters: [{ k: 'fund', t: 'Quỹ tiền', type: 'radio', def: 'tien_mat', server: true, options: [['tien_mat', 'Tiền mặt'], ['ngan_hang', 'Ngân hàng'], ['vi', 'Ví điện tử'], ['', 'Tổng quỹ']] }, { ...TIME_FILTER, def: 'month' },
+      { k: 'kind', t: 'Loại chứng từ', type: 'checks', def: [], options: [['thu', 'Phiếu thu'], ['chi', 'Phiếu chi']] },
+      { k: 'cat', t: 'Loại thu chi', type: 'select', def: '', options: [['', 'Chọn loại thu chi'], ...cats.map(c => [c, c])] },
+      { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], options: [['done', 'Đã thanh toán'], ['cancelled', 'Đã hủy']] },
+      { k: 'acc', t: 'Hạch toán kết quả kinh doanh', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Có'], ['0', 'Không']] },
+      { k: 'by', t: 'Người tạo', type: 'select', def: '', options: [['', 'Chọn người tạo'], ...S.staff.map(x => [x.username, x.name])] },
+      { k: 'pt', t: 'Đối tượng nộp/nhận', type: 'select', def: '', options: [['', 'Chọn đối tượng'], ...Object.entries(PT)] }],
+    actions: `<button class="btn ol" id="qthu">+ Phiếu thu</button><button class="btn ol" id="qchi">+ Phiếu chi</button><button class="btn ol" id="qx">${icon('download')} Xuất file</button>`,
+    top: `<div class="card fundsum" id="qsum"></div>`,
     load: async st => {
+      const ms = st.fund ? FUNDS[st.fund] : null;
       let q = sb.from('bh_cash').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(5000);
-      if (st.method) q = q.eq('method', st.method);
-      const [rows, o] = await Promise.all([q.then(ok), rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: st.method || null })]); open = o || 0; return rows;
+      if (ms) q = q.in('method', ms);
+      const sums = ms ? ms.map(x => rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: x })) : [rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: null })];
+      const [rows, ...os] = await Promise.all([q.then(ok), ...sums]); open = os.reduce((s, x) => s + (x || 0), 0);
+      const h = $('.lsh h1', m), h2 = $('.lmt', m); if (h) h.textContent = FUND_LABEL[st.fund]; if (h2) h2.textContent = FUND_LABEL[st.fund];
+      return rows;
     },
     keys: r => [r.code, r.category, r.partner_name, r.ref, r.note],
-    filter: (rows, st) => rows.filter(r => st.kind.includes(r.kind) && st.st.includes(r.status) && (!st.pt || r.partner_type === st.pt)),
-    top: `<div class="kpis cash" id="qsum"></div>`,
-    cols: () => [{ t: 'Mã phiếu', r: r => `<b>${esc(r.code)}</b>` }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Loại thu chi', r: r => esc(r.category) }, { t: 'Người nộp/nhận', r: r => esc(r.partner_name) }, { t: 'Giá trị', n: 1, r: r => `<span class="${r.status !== 'done' ? 'strike mute' : r.kind === 'thu' ? 'green' : 'red'}">${r.kind === 'thu' ? '' : '-'}${money(r.amount)}</span>` }],
-    empty: 'Không có phiếu thu/chi trong thời gian này',
+    filter: (rows, st) => rows.filter(r => (!st.kind.length || st.kind.includes(r.kind)) && st.st.includes(r.status) && (!st.pt || r.partner_type === st.pt) && (!st.cat || r.category === st.cat) && (!st.by || r.staff === st.by) && (st.acc === '' || String(+r.accounting) === st.acc)),
+    cols: () => [{ t: 'Mã phiếu', r: r => esc(r.code) }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Loại thu chi', r: r => esc(r.category) }, { t: 'Người nộp/nhận', r: r => esc(r.partner_name) }, { t: 'Phương thức', hide: 1, r: r => METHODS[r.method] || '' }, { t: 'Chứng từ', hide: 1, r: r => esc(r.ref) },
+      { t: 'Giá trị', n: 1, r: r => `<span class="${r.status !== 'done' ? 'strike mute' : r.kind === 'thu' ? 'blue' : 'red'}">${r.kind === 'thu' ? '' : '-'}${money(r.amount)}</span>` }],
+    empty: 'Không tìm thấy giao dịch nào phù hợp',
     after: (el, view, a) => {
       const rows = a.rows().filter(r => r.status === 'done'), thu = rows.filter(r => r.kind === 'thu').reduce((s, r) => s + r.amount, 0), chi = rows.filter(r => r.kind === 'chi').reduce((s, r) => s + r.amount, 0);
-      $('#qsum', m).innerHTML = `<div class="kpi"><span>Quỹ đầu kỳ</span><b>${money(open)}</b></div><div class="kpi"><span>Tổng thu</span><b class="green">${money(thu)}</b></div><div class="kpi"><span>Tổng chi</span><b class="red">-${money(chi)}</b></div><div class="kpi main"><span>Tồn quỹ</span><b>${money(open + thu - chi)}</b></div>`;
+      $('#qsum', m).innerHTML = `<div class="fs"><span>Quỹ đầu kỳ</span><b>${money(open)}</b></div><div class="fs"><span>Tổng thu</span><b class="blue">${money(thu)}</b></div><div class="fs"><span>Tổng chi</span><b class="red">${chi ? '-' : ''}${money(chi)}</b></div><div class="fs"><span>Tồn quỹ</span><b class="green">${money(open + thu - chi)}</b></div>`;
     },
     detail: (r, box, reload) => {
       const canCancel = r.status === 'done' && (!r.auto || ['Thu nợ khách hàng', 'Trả nợ nhà cung cấp', 'Trả lương nhân viên'].includes(r.category));
-      box.innerHTML = `<div class="dtitle">${r.kind === 'thu' ? 'Phiếu thu' : 'Phiếu chi'} ${esc(r.code)} ${r.status === 'done' ? badge('Đã thanh toán', 'green') : badge('Đã hủy', 'red')}</div>${kvGrid([['Mã phiếu', esc(r.code)], ['Thời gian', dt(r.created_at)], ['Loại thu chi', esc(r.category)], [r.kind === 'thu' ? 'Người nộp' : 'Người nhận', esc(r.partner_name || '—')], ['Giá trị', `<b class="${r.kind === 'thu' ? 'green' : 'red'}">${money(r.amount)}</b>`], ['Phương thức', METHODS[r.method] || ''], ['Người tạo', esc(nameOf(r.staff))], ['Chứng từ', esc(r.ref || '—')], ['Ghi chú', esc(r.note || '—')]])}
-        ${r.auto && !canCancel && r.status === 'done' ? `<p class="mute small">Phiếu tạo tự động từ ${esc(r.ref)}. Muốn hủy, hãy hủy chứng từ đó.</p>` : ''}${canCancel ? '<div class="dact"><button class="btn danger ghost" id="cx">Hủy phiếu</button></div>' : ''}`;
+      box.innerHTML = `<div class="dtitle">${r.kind === 'thu' ? 'Phiếu thu' : 'Phiếu chi'} ${esc(r.code)} ${r.status === 'done' ? badge('Đã thanh toán', 'green') : badge('Đã hủy', 'red')}</div>${kvGrid([['Mã phiếu', esc(r.code)], ['Thời gian', dt(r.created_at)], ['Loại thu chi', esc(r.category)], [r.kind === 'thu' ? 'Người nộp' : 'Người nhận', esc(r.partner_name || '—')], ['Đối tượng', PT[r.partner_type] || 'Khác'], ['Giá trị', `<b class="${r.kind === 'thu' ? 'blue' : 'red'}">${money(r.amount)}</b>`], ['Phương thức', METHODS[r.method] || ''], ['Hạch toán KQKD', r.accounting ? 'Có' : 'Không'], ['Người tạo', esc(nameOf(r.staff))], ['Chứng từ', esc(r.ref || '—')], ['Ghi chú', esc(r.note || '—')]])}
+        ${r.auto && !canCancel && r.status === 'done' ? `<p class="mute small">Phiếu tạo tự động từ ${esc(r.ref)}. Muốn hủy, hãy hủy chứng từ đó.</p>` : ''}<div class="dact"><button class="btn ol" id="cpr">${icon('print')} In</button>${canCancel ? '<button class="btn danger ghost" id="cx">Hủy phiếu</button>' : ''}</div>`;
+      $('#cpr', box).onclick = () => printHtml(`<h1>${esc(S.shop.name || '')}</h1><div class="c b big">${r.kind === 'thu' ? 'PHIẾU THU' : 'PHIẾU CHI'}</div><div class="c s">Số: ${esc(r.code)} – ${dt(r.created_at)}</div><div class="line"></div><table><tr><td>${r.kind === 'thu' ? 'Người nộp' : 'Người nhận'}</td><td class="r">${esc(r.partner_name || '')}</td></tr><tr><td>Lý do</td><td class="r">${esc(r.category)}</td></tr><tr><td>Hình thức</td><td class="r">${METHODS[r.method] || ''}</td></tr><tr class="b big"><td>Số tiền</td><td class="r">${money(r.amount)}</td></tr></table>${r.note ? `<div class="s">Ghi chú: ${esc(r.note)}</div>` : ''}<div class="line"></div><table><tr><td class="c">Người lập</td><td class="c">${r.kind === 'thu' ? 'Người nộp' : 'Người nhận'}</td></tr><tr><td class="c s">${esc(nameOf(r.staff))}</td><td></td></tr></table>`, { size: S.shop.paper || '80mm' });
       const x = $('#cx', box); if (x) x.onclick = async () => { if (!await confirmBox(`Hủy phiếu <b>${esc(r.code)}</b>?`, 'Hủy phiếu')) return; try { await rpc('bh_cash_cancel', { p_id: r.id }); toast('Đã hủy ' + r.code); reload(); } catch (e) { fail(e); } };
     },
     bind: (root, a) => {
       $('#qthu', root).onclick = () => cashForm('thu', a.reload);
       $('#qchi', root).onclick = () => cashForm('chi', a.reload);
-      $('#qx', root).onclick = () => exportXlsx('so-quy', a.rows().map(r => ({ 'Mã phiếu': r.code, 'Thời gian': dt(r.created_at), 'Loại': r.kind === 'thu' ? 'Thu' : 'Chi', 'Loại thu chi': r.category, 'Người nộp/nhận': r.partner_name, 'Chứng từ': r.ref, 'Phương thức': METHODS[r.method], 'Giá trị': r.kind === 'thu' ? r.amount : -r.amount, 'Người tạo': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Đã thanh toán' : 'Đã hủy', 'Ghi chú': r.note })));
+      $('#qx', root).onclick = () => exportXlsx('so-quy', a.list().map(r => ({ 'Mã phiếu': r.code, 'Thời gian': dt(r.created_at), 'Loại': r.kind === 'thu' ? 'Thu' : 'Chi', 'Loại thu chi': r.category, 'Người nộp/nhận': r.partner_name, 'Chứng từ': r.ref, 'Phương thức': METHODS[r.method], 'Giá trị': r.kind === 'thu' ? r.amount : -r.amount, 'Người tạo': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Đã thanh toán' : 'Đã hủy', 'Ghi chú': r.note })));
     }
   });
 }
@@ -105,11 +118,13 @@ function cashForm(kind, after) {
     <label class="f"><span>Giá trị *</span><input class="money" id="ca" placeholder="0"></label>
     <label class="f"><span>${kind === 'thu' ? 'Người nộp' : 'Người nhận'}</span><input id="cp"></label>
     <label class="f"><span>Phương thức</span><select id="cm">${Object.entries(METHODS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Đối tượng ${kind === 'thu' ? 'nộp' : 'nhận'}</span><select id="cpt">${Object.entries(PT).map(([k, l]) => `<option value="${k}"${k === 'khac' ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="chk"><input type="checkbox" id="cac" checked> Hạch toán vào kết quả kinh doanh</label>
     <label class="f span2"><span>Ghi chú</span><input id="cn"></label></div><p class="err" id="cerr"></p>
     <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="cok">Lưu</button></div>`, { wide: true });
   $('#cok', sh).onclick = async e => {
     busy(e.target, true);
-    try { const r = await rpc('bh_cash_add', { p: { kind, amount: parseMoney($('#ca', sh).value), category: $('#cc', sh).value, partner_name: $('#cp', sh).value, method: $('#cm', sh).value, note: $('#cn', sh).value } }); closeModal(); toast('Đã lập ' + r.code); after(); }
+    try { const r = await rpc('bh_cash_add', { p: { kind, amount: parseMoney($('#ca', sh).value), category: $('#cc', sh).value, partner_name: $('#cp', sh).value, partner_type: $('#cpt', sh).value, accounting: $('#cac', sh).checked, method: $('#cm', sh).value, note: $('#cn', sh).value } }); closeModal(); toast('Đã lập ' + r.code); after(); }
     catch (er) { $('#cerr', sh).textContent = er.message; busy(e.target, false); }
   };
 }

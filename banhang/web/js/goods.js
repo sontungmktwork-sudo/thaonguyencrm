@@ -2,7 +2,7 @@
 import {
   S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox,
   table, picker, ensure, loadProducts, loadCats, catName, dt, exportXlsx, readXlsx, scanCode, busy, badge, stBadge, icon, moneyInputs,
-  listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf
+  listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, inTime, dropBtn, imgUrl, uploadImage, loadScript, printHtml
 } from './core.js';
 
 export const noPerm = m => { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem mục này</h2><p class="mute">Hãy nhờ chủ cửa hàng cấp quyền ở mục Nhân viên.</p></div></div>`; };
@@ -45,61 +45,90 @@ export async function docEditor(m, cfg) {
 
 // ======================= DANH SÁCH HÀNG HÓA =======================
 const HH = {};
+export const KIND = { hang: 'Hàng hóa', dichvu: 'Dịch vụ', combo: 'Combo - đóng gói' };
 export async function pageProducts(m, qs) {
-  await Promise.all([loadProducts(), loadCats()]);
+  await Promise.all([loadProducts(), loadCats(), ensure('s')]);
   if (qs.get('f')) HH.stock = qs.get('f');
   const gv = can('gia_von'), edit = can('hang');
-  let reserved = {};
+  let reserved = {}, sold = {}, psup = {};
   try {
     const os = ok(await sb.from('bh_orders').select('id').in('status', ['tam', 'xac_nhan']));
-    if (os.length) ok(await sb.from('bh_order_items').select('product_id,qty').in('order_id', os.map(o => o.id))).forEach(i => { reserved[i.product_id] = (reserved[i.product_id] || 0) + +i.qty; });
+    if (os.length) ok(await sb.from('bh_order_items').select('product_id,qty,rate').in('order_id', os.map(o => o.id))).forEach(i => { reserved[i.product_id] = (reserved[i.product_id] || 0) + i.qty * (i.rate || 1); });
+    [sold, psup] = await Promise.all([rpc('bh_sales_qty', { p_days: 30 }), rpc('bh_product_suppliers')]);
   } catch (e) { /* bỏ qua */ }
-  listPage(m, {
-    title: 'Hàng hóa', state: HH, placeholder: 'Theo mã, tên hàng, mã vạch',
+  const daysLeft = p => { if (!p.track_stock || p.kind !== 'hang') return null; const q = sold[p.id]; if (!q) return null; return Math.max(0, Math.floor(p.stock / (q / 30))); };
+  const locs = [...new Set(S.products.map(p => p.location).filter(Boolean))].sort();
+  const after = async () => { await loadProducts(); api.reload(); };
+  const api = listPage(m, {
+    title: 'Hàng hóa', key: 'hanghoa', state: HH, placeholder: 'Theo mã, tên hàng',
     filters: [
-      { k: 'cat', t: 'Nhóm hàng', type: 'radio', def: '', server: false, options: [['', 'Tất cả'], ...S.cats.map(c => [String(c.id), c.name])] },
-      { k: 'stock', t: 'Tồn kho', type: 'radio', def: 'all', server: false, options: [['all', 'Tất cả'], ['low', 'Dưới định mức tồn'], ['in', 'Còn hàng trong kho'], ['out', 'Hết hàng trong kho']] },
-      { k: 'act', t: 'Trạng thái hàng hóa', type: 'radio', def: '1', server: false, options: [['1', 'Hàng đang kinh doanh'], ['0', 'Hàng ngừng kinh doanh'], ['all', 'Tất cả']] }
+      { k: 'cat', t: 'Nhóm hàng', type: 'select', def: '', options: [['', 'Chọn nhóm hàng'], ...S.cats.map(c => [String(c.id), c.name])], link: edit ? { t: 'Tạo mới', fn: () => { location.hash = '#/nhomhang'; } } : null },
+      { k: 'stock', t: 'Tồn kho', type: 'select', hint: 'Tiêu chí tồn', def: 'all', options: [['all', 'Tất cả'], ['low', 'Dưới định mức tồn'], ['in', 'Còn hàng trong kho'], ['out', 'Hết hàng trong kho']] },
+      { k: 'soon', t: 'Dự kiến hết hàng', type: 'select', def: '', options: [['', 'Toàn thời gian'], ['0', 'Đã hết'], ['7', 'Trong 7 ngày tới'], ['30', 'Trong 30 ngày tới']] },
+      { k: 'created', t: 'Thời gian tạo', type: 'time', def: 'all' },
+      { k: 'sup', t: 'Nhà cung cấp', type: 'select', def: '', options: [['', 'Chọn nhà cung cấp'], ...S.suppliers.map(x => [String(x.id), x.name])] },
+      { k: 'loc', t: 'Vị trí', type: 'select', def: '', options: [['', 'Chọn vị trí'], ...locs.map(l => [l, l])] },
+      { k: 'kind', t: 'Loại hàng', type: 'select', def: '', options: [['', 'Chọn loại hàng'], ...Object.entries(KIND)] },
+      { k: 'direct', t: 'Bán trực tiếp', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Được bán'], ['0', 'Không']] },
+      { k: 'act', t: 'Trạng thái hàng hóa', type: 'pills', def: '1', options: [['', 'Tất cả'], ['1', 'Đang kinh doanh'], ['0', 'Ngừng kinh doanh']] }
     ],
-    actions: edit ? `<button class="btn pri" id="padd">+ Thêm mới</button><button class="btn" id="pimp">${icon('upload')} Import</button><button class="btn" id="pexp">${icon('download')} Xuất file</button>` : `<button class="btn" id="pexp">${icon('download')} Xuất file</button>`,
+    actions: `${edit ? `<button class="btn ol" id="padd">+ Tạo mới ${icon('chev')}</button><button class="btn ol" id="pimp">${icon('upload')} Import file</button>` : ''}<button class="btn ol" id="pexp">${icon('download')} Xuất file</button>`,
     load: async () => S.products,
     keys: p => [p.name, p.code, p.barcode],
-    filter: (rows, st) => rows.filter(p => (st.act === 'all' || String(+p.active) === st.act) && (!st.cat || String(p.category_id) === st.cat)
-      && (st.stock !== 'in' || p.stock > 0) && (st.stock !== 'out' || (p.track_stock && p.stock <= 0)) && (st.stock !== 'low' || (p.track_stock && p.stock <= p.min_stock))),
-    cols: () => [{ t: 'Mã hàng', r: p => esc(p.code) }, { t: 'Tên hàng', r: p => `<b>${esc(p.name)}</b>${p.active ? '' : ' ' + badge('Ngừng KD')}` }, { t: 'Nhóm hàng', r: p => esc(catName(p.category_id)) },
+    filter: (rows, st) => rows.filter(p => (st.act === '' || String(+p.active) === st.act) && (!st.cat || String(p.category_id) === st.cat)
+      && (st.stock !== 'in' || p.stock > 0) && (st.stock !== 'out' || (p.track_stock && p.stock <= 0)) && (st.stock !== 'low' || (p.track_stock && p.stock <= p.min_stock))
+      && (!st.kind || p.kind === st.kind) && (!st.loc || p.location === st.loc) && (st.direct === '' || String(+p.sell_direct) === st.direct)
+      && (!st.sup || (psup[p.id] || []).map(String).includes(st.sup)) && inTime(p.created_at, st.created)
+      && (st.soon === '' || (() => { const d = daysLeft(p); return st.soon === '0' ? p.track_stock && p.stock <= 0 : d != null && d <= +st.soon; })())),
+    star: { get: p => p.star, toggle: async p => { ok(await sb.from('bh_products').update({ star: !p.star }).eq('id', p.id)); p.star = !p.star; } },
+    bulk: edit ? [
+      { t: 'In tem mã', fn: rows => printLabels(rows) },
+      { t: 'Ngừng kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: false }).in('id', rows.map(r => r.id))); toast('Đã ngừng kinh doanh ' + rows.length + ' hàng'); after(); } },
+      { t: 'Cho phép kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: true }).in('id', rows.map(r => r.id))); toast('Đã cập nhật'); after(); } },
+      ...(isAdmin() ? [{ t: 'Xóa', danger: 1, fn: async rows => { if (!await confirmBox(`Xóa <b>${rows.length}</b> hàng hóa đã chọn?`, 'Xóa')) return; ok(await sb.from('bh_products').delete().in('id', rows.map(r => r.id))); toast('Đã xóa'); after(); } }] : [])
+    ] : [{ t: 'In tem mã', fn: rows => printLabels(rows) }],
+    cols: () => [{ t: '', c: 'imgc', r: p => p.image ? `<img class="thumb" src="${imgUrl(p.image)}" alt="" loading="lazy">` : `<span class="thumb ph">${icon('image')}</span>` },
+      { t: 'Mã hàng', r: p => esc(p.code) }, { t: 'Tên hàng', r: p => esc(p.name) + (p.kind !== 'hang' ? ` <span class="bdg">${KIND[p.kind]}</span>` : '') },
+      { t: 'Nhóm hàng', hide: 1, r: p => esc(catName(p.category_id)) }, { t: 'Mã vạch', hide: 1, r: p => esc(p.barcode) }, { t: 'Đơn vị tính', hide: 1, r: p => esc(p.unit) }, { t: 'Vị trí', hide: 1, r: p => esc(p.location) },
       { t: 'Giá bán', n: 1, r: p => money(p.price) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: p => money(p.cost) }] : []),
-      { t: 'Tồn kho', n: 1, r: p => p.track_stock ? `<span class="${p.stock <= 0 ? 'red' : p.stock <= p.min_stock ? 'amber' : ''}">${qtyF(p.stock)}</span>` : '—' },
-      { t: 'Khách đặt', n: 1, r: p => reserved[p.id] ? qtyF(reserved[p.id]) : '0' }],
-    foot: l => ['', `${l.length} mặt hàng`, '', '', ...(gv ? [''] : []), qtyF(l.filter(p => p.track_stock).reduce((s, p) => s + +p.stock, 0)), qtyF(l.reduce((s, p) => s + (reserved[p.id] || 0), 0))],
-    empty: S.products.length ? 'Không tìm thấy hàng hóa phù hợp' : 'Chưa có hàng hóa. Bấm “+ Thêm mới” hoặc “Import” để thêm.',
-    detail: (p, box, reload) => productDetail(p, box, async () => { await loadProducts(); reload(); }),
-    bind: (root, api) => {
-      const a = $('#padd', root); if (a) a.onclick = () => productForm(null, async () => { await loadProducts(); api.reload(); });
-      const im = $('#pimp', root); if (im) im.onclick = () => importProducts(async () => { await loadProducts(); api.reload(); });
-      $('#pexp', root).onclick = () => exportXlsx('danh-sach-hang-hoa', S.products.map(p => ({ 'Mã hàng': p.code, 'Mã vạch': p.barcode, 'Tên hàng': p.name, 'Nhóm hàng': catName(p.category_id), 'Đơn vị': p.unit, 'Giá bán': p.price, ...(gv ? { 'Giá vốn': p.cost } : {}), 'Tồn kho': p.track_stock ? +p.stock : '', 'Tồn tối thiểu': +p.min_stock, 'Đang kinh doanh': p.active ? 'Có' : 'Không' })));
+      { t: 'Tồn kho', n: 1, r: p => p.track_stock && p.kind === 'hang' ? `<span class="${p.stock <= 0 ? 'red' : p.stock <= p.min_stock ? 'amber' : ''}">${qtyF(p.stock)}</span>` : '—' },
+      { t: 'Khách đặt', n: 1, r: p => qtyF(reserved[p.id] || 0) }, { t: 'Thời gian tạo', r: p => dt(p.created_at) },
+      { t: 'Dự kiến hết hàng', r: p => { const d = daysLeft(p); return p.track_stock && p.kind === 'hang' && p.stock <= 0 && sold[p.id] ? '0 ngày' : d == null ? '---' : d + ' ngày'; } }],
+    foot: l => ['', '', '', '', '', '', '', '', ...(gv ? [''] : []), qtyF(l.filter(p => p.track_stock && p.kind === 'hang').reduce((s, p) => s + +p.stock, 0)), qtyF(l.reduce((s, p) => s + (reserved[p.id] || 0), 0)), '---', '---'],
+    emptyTitle: 'Chưa có hàng hóa', empty: S.products.length ? 'Không tìm thấy hàng hóa phù hợp.' : 'Bấm “+ Tạo mới” hoặc “Import file” để thêm hàng hóa.',
+    detail: (p, box) => productDetail(p, box, after),
+    bind: root => {
+      const a = $('#padd', root); if (a) dropBtn(a, [['Hàng hóa', () => productForm(null, after, 'hang')], ['Dịch vụ', () => productForm(null, after, 'dichvu')], ['Combo - đóng gói', () => productForm(null, after, 'combo')]]);
+      const im = $('#pimp', root); if (im) im.onclick = () => importProducts(after);
+      $('#pexp', root).onclick = () => exportXlsx('danh-sach-hang-hoa', S.products.map(p => ({ 'Loại hàng': KIND[p.kind], 'Mã hàng': p.code, 'Mã vạch': p.barcode, 'Tên hàng': p.name, 'Nhóm hàng': catName(p.category_id), 'Đơn vị': p.unit, 'Giá bán': p.price, ...(gv ? { 'Giá vốn': p.cost } : {}), 'Tồn kho': p.track_stock ? +p.stock : '', 'Tồn tối thiểu': +p.min_stock, 'Vị trí': p.location, 'Đang kinh doanh': p.active ? 'Có' : 'Không', 'Thời gian tạo': dt(p.created_at) })));
     }
   });
 }
 async function productDetail(p, box, after) {
   const gv = can('gia_von'), edit = can('hang');
+  const [units, combo] = await Promise.all([sb.from('bh_product_units').select('*').eq('product_id', p.id).then(ok), p.kind === 'combo' ? sb.from('bh_combo_items').select('*').eq('combo_id', p.id).then(ok) : []]);
   await detailTabs(box, {
     title: `${esc(p.name)} <span class="mute">${esc(p.code)}</span>`,
     tabs: [
-      ['info', 'Thông tin', el => { el.innerHTML = kvGrid([['Mã hàng', esc(p.code)], ['Mã vạch', esc(p.barcode || '—')], ['Nhóm hàng', esc(catName(p.category_id) || '—')], ['Đơn vị tính', esc(p.unit || '—')], ['Giá bán', money(p.price)], gv && ['Giá vốn', money(p.cost)], gv && ['Lợi nhuận / đơn vị', `${money(p.price - p.cost)}${p.price ? ` (${Math.round((p.price - p.cost) / p.price * 100)}%)` : ''}`], ['Tồn kho', p.track_stock ? qtyF(p.stock) : 'Không theo dõi'], ['Định mức tồn ít nhất', qtyF(p.min_stock)], ['Trạng thái', p.active ? 'Đang kinh doanh' : 'Ngừng kinh doanh'], p.note && ['Ghi chú', esc(p.note)]]); }],
-      ['moves', 'Thẻ kho', async el => {
+      ['info', 'Thông tin', el => { el.innerHTML = `<div class="pinfo">${p.image ? `<img class="pimg" src="${imgUrl(p.image)}" alt="">` : `<div class="pimg ph">${icon('image')}</div>`}<div class="grow">${kvGrid([['Mã hàng', esc(p.code)], ['Mã vạch', esc(p.barcode || '—')], ['Loại hàng', KIND[p.kind]], ['Nhóm hàng', esc(catName(p.category_id) || '—')], ['Đơn vị tính', esc(p.unit || '—')], ['Vị trí', esc(p.location || '—')], ['Giá bán', money(p.price)], gv && ['Giá vốn', money(p.kind === 'combo' ? combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0) : p.cost)], ['Tồn kho', p.track_stock && p.kind === 'hang' ? qtyF(p.stock) : 'Không theo dõi'], ['Định mức tồn ít nhất', qtyF(p.min_stock)], ['Bán trực tiếp', p.sell_direct ? 'Có' : 'Không'], ['Bán online', p.online ? 'Có' : 'Không'], ['Trạng thái', p.active ? 'Đang kinh doanh' : 'Ngừng kinh doanh'], ['Người tạo', esc(nameOf(p.created_by) || '—')], p.note && ['Mô tả', esc(p.note)]])}
+        ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
+        ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
+      ...(p.kind === 'hang' ? [['moves', 'Thẻ kho', async el => {
         const mv = ok(await sb.from('bh_moves').select('*').eq('product_id', p.id).order('created_at', { ascending: false }).limit(300));
         el.innerHTML = table(mv, [{ t: 'Chứng từ', r: x => `<b>${esc(x.ref)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại giao dịch', r: x => esc(MOVE_KIND[x.kind] || x.kind) }, { t: 'Số lượng', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Tồn cuối', n: 1, r: x => qtyF(x.after) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }], { empty: 'Chưa có giao dịch kho' }).html;
-      }],
+      }]] : []),
       ['price', 'Bảng giá', async el => {
         const pb = ok(await sb.from('bh_pricebooks').select('*').order('name')), items = ok(await sb.from('bh_pricebook_items').select('*').eq('product_id', p.id));
         el.innerHTML = table(pb, [{ t: 'Bảng giá', r: b => esc(b.name) }, { t: 'Giá', n: 1, r: b => { const x = items.find(i => i.pricebook_id === b.id); return x ? money(x.price) : `<span class="mute">${money(p.price)} (giá chung)</span>`; } }], { empty: 'Chưa có bảng giá riêng. Tạo ở Hàng hóa → Thiết lập giá.' }).html;
       }]
     ],
-    actions: edit ? `${isAdmin() ? '<button class="btn danger ghost" data-a="del">Xóa</button>' : ''}<button class="btn" data-a="toggle">${p.active ? 'Ngừng kinh doanh' : 'Cho phép kinh doanh'}</button><button class="btn pri" data-a="edit">Cập nhật</button>` : '',
+    actions: `<button class="btn ol" data-a="label">${icon('print')} In tem mã</button>${edit ? `${isAdmin() ? '<button class="btn danger ghost" data-a="del">Xóa</button>' : ''}<button class="btn ol" data-a="copy">Sao chép</button><button class="btn ol" data-a="toggle">${p.active ? 'Ngừng kinh doanh' : 'Cho phép kinh doanh'}</button><button class="btn pri" data-a="edit">Cập nhật</button>` : ''}`,
     bind: el => {
       const b = a => $(`.dact [data-a=${a}]`, el);
+      b('label').onclick = () => printLabels([p]);
       if (!edit) return;
       b('edit').onclick = () => productForm(p, after);
+      b('copy').onclick = () => productForm({ ...p, id: null, code: '', barcode: '', name: p.name + ' (sao chép)', stock: 0, image: p.image }, after, p.kind, { units, combo });
       b('toggle').onclick = async () => { try { ok(await sb.from('bh_products').update({ active: !p.active }).eq('id', p.id)); toast(p.active ? 'Đã ngừng kinh doanh' : 'Đã cho kinh doanh lại'); after(); } catch (e) { fail(e); } };
       const d = b('del'); if (d) d.onclick = async () => { if (!await confirmBox(`Xóa hàng <b>${esc(p.name)}</b>? Hóa đơn cũ vẫn giữ tên hàng. Muốn tạm dừng bán hãy chọn “Ngừng kinh doanh”.`, 'Xóa')) return; try { ok(await sb.from('bh_products').delete().eq('id', p.id)); toast('Đã xóa'); after(); } catch (e) { fail(e); } };
     }
@@ -111,42 +140,89 @@ async function catId(name) {
   if (!c) { c = ok(await sb.from('bh_categories').insert({ name }).select().single()); S.cats.push(c); }
   return c.id;
 }
-export function productForm(p, after) {
-  const gv = can('gia_von'), isNew = !p;
-  p = p || { code: '', barcode: '', name: '', unit: '', price: 0, cost: 0, stock: 0, min_stock: 0, track_stock: true, active: true, note: '', category_id: null };
-  const sh = openModal(`${modalHead(isNew ? 'Thêm hàng hóa' : 'Sửa hàng hóa', isNew ? '' : esc(p.code))}
-    <form id="pform" class="fgrid">
+export async function productForm(p, after, kind = 'hang', copyFrom = null) {
+  const gv = can('gia_von'), isNew = !p || !p.id;
+  p = p || { code: '', barcode: '', name: '', unit: '', price: 0, cost: 0, stock: 0, min_stock: 0, track_stock: kind === 'hang', active: true, note: '', category_id: null, kind, location: '', sell_direct: true, online: true, image: '' };
+  kind = p.kind || kind;
+  let units = copyFrom ? copyFrom.units.map(u => ({ ...u, id: null })) : isNew ? [] : ok(await sb.from('bh_product_units').select('*').eq('product_id', p.id).order('rate'));
+  let combo = copyFrom ? copyFrom.combo.map(c => ({ ...c })) : (!isNew && kind === 'combo') ? ok(await sb.from('bh_combo_items').select('*').eq('combo_id', p.id)) : [];
+  let image = p.image || '';
+  const title = (isNew ? 'Thêm ' : 'Sửa ') + KIND[kind].toLowerCase();
+  const sh = openModal(`${modalHead(title, isNew ? '' : esc(p.code))}
+    <div class="tabs sm"><button class="tab on" data-t="info">Thông tin</button>${kind === 'combo' ? '<button class="tab" data-t="combo">Thành phần</button>' : ''}${kind === 'hang' ? '<button class="tab" data-t="units">Đơn vị tính</button>' : ''}<button class="tab" data-t="desc">Mô tả</button></div>
+    <form id="pform"><div class="fpane" data-t="info"><div class="pform">
+      <label class="imgup">${image ? `<img src="${imgUrl(image)}" alt="">` : `<span>${icon('image')}<small>Thêm ảnh</small></span>`}<input type="file" accept="image/*" id="pimgf" hidden></label>
+      <div class="fgrid grow">
       <label class="f"><span>Mã hàng</span><input name="code" value="${esc(p.code)}" placeholder="Mã hàng tự động"></label>
       <label class="f"><span>Mã vạch</span><div class="row"><input name="barcode" class="grow" value="${esc(p.barcode)}"><button type="button" class="btn icon" id="pbs" title="Quét">${icon('scan')}</button></div></label>
       <label class="f span2"><span>Tên hàng *</span><input name="name" value="${esc(p.name)}" required></label>
       <label class="f"><span>Nhóm hàng</span><input name="cat" list="catl" value="${esc(catName(p.category_id))}" placeholder="Chọn hoặc gõ nhóm mới"><datalist id="catl">${S.cats.map(c => `<option value="${esc(c.name)}">`).join('')}</datalist></label>
-      <label class="f"><span>Đơn vị tính</span><input name="unit" value="${esc(p.unit)}" placeholder="cái, hộp, kg…"></label>
-      ${gv ? `<label class="f"><span>Giá vốn</span><input name="cost" class="money" value="${money(p.cost)}"></label>` : ''}
+      <label class="f"><span>${kind === 'hang' ? 'Đơn vị cơ bản' : 'Đơn vị tính'}</span><input name="unit" value="${esc(p.unit)}" placeholder="cái, lon, kg…"></label>
+      ${gv && kind !== 'combo' ? `<label class="f"><span>Giá vốn</span><input name="cost" class="money" value="${money(p.cost)}"></label>` : ''}
       <label class="f"><span>Giá bán</span><input name="price" class="money" value="${money(p.price)}"></label>
-      <label class="f"><span>${isNew ? 'Tồn kho ban đầu' : 'Tồn kho'}</span><input name="stock" value="${qtyF(p.stock)}" inputmode="decimal" ${isNew ? '' : 'readonly'}>${isNew ? '' : '<small class="mute">Đổi tồn bằng Nhập hàng, Kiểm kho hoặc Xuất hủy</small>'}</label>
+      ${kind === 'hang' ? `<label class="f"><span>${isNew ? 'Tồn kho ban đầu' : 'Tồn kho'}</span><input name="stock" value="${qtyF(p.stock)}" inputmode="decimal" ${isNew ? '' : 'readonly'}>${isNew ? '' : '<small class="mute">Đổi tồn bằng Nhập hàng, Kiểm kho, Xuất hủy</small>'}</label>
       <label class="f"><span>Định mức tồn ít nhất</span><input name="min" value="${qtyF(p.min_stock)}" inputmode="decimal"></label>
-      <label class="chk span2"><input type="checkbox" name="track" ${p.track_stock ? 'checked' : ''}> Theo dõi tồn kho (bỏ chọn nếu là dịch vụ)</label>
-      <label class="f span2"><span>Mô tả / ghi chú</span><input name="note" value="${esc(p.note)}"></label>
-      <p class="err span2" id="perr"></p></form>
-    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button>${isNew ? '<button class="btn" id="psave2">Lưu & Thêm mới</button>' : ''}<button class="btn pri" id="psave">Lưu</button></div>`, { wide: true });
+      <label class="f"><span>Vị trí</span><input name="loc" list="locl" value="${esc(p.location)}" placeholder="vd: Kệ A1"><datalist id="locl">${[...new Set(S.products.map(x => x.location).filter(Boolean))].map(l => `<option value="${esc(l)}">`).join('')}</datalist></label>` : ''}
+      <div class="span2 chks"><label class="chk"><input type="checkbox" name="direct" ${p.sell_direct ? 'checked' : ''}> Bán trực tiếp</label><label class="chk"><input type="checkbox" name="online" ${p.online ? 'checked' : ''}> Bán trên website</label>${kind === 'hang' ? `<label class="chk"><input type="checkbox" name="track" ${p.track_stock ? 'checked' : ''}> Theo dõi tồn kho</label>` : ''}</div>
+    </div></div></div>
+    ${kind === 'combo' ? `<div class="fpane" data-t="combo" hidden><p class="mute small">Khi bán combo, kho sẽ trừ các hàng thành phần.</p><div class="srch">${icon('search')}<input id="cbq" placeholder="Tìm hàng thành phần"></div><div id="cbl"></div></div>` : ''}
+    ${kind === 'hang' ? `<div class="fpane" data-t="units" hidden><p class="mute small">Vd: đơn vị cơ bản là “lon”, thêm “thùng” = 24 lon. Khi bán theo thùng, kho tự trừ 24 lon.</p><div id="unl"></div><button type="button" class="btn ol" id="unadd">+ Thêm đơn vị</button></div>` : ''}
+    <div class="fpane" data-t="desc" hidden><label class="f"><span>Mô tả (hiện trên website bán hàng)</span><textarea name="note" rows="5">${esc(p.note)}</textarea></label></div>
+    <p class="err" id="perr"></p></form>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button>${isNew ? '<button class="btn ol" id="psave2">Lưu & Thêm mới</button>' : ''}<button class="btn pri" id="psave">Lưu</button></div>`, { wide: true });
+  moneyInputs(sh);
+  $$('.tabs .tab', sh).forEach(b => b.onclick = () => { $$('.tabs .tab', sh).forEach(x => x.classList.toggle('on', x === b)); $$(".fpane", sh).forEach(t => { t.hidden = t.dataset.t !== b.dataset.t; }); });
   $('#pbs', sh).onclick = async () => { const c = await scanCode(); if (c) $('[name=barcode]', sh).value = c; };
+  $('#pimgf', sh).onchange = async e => { const f = e.target.files[0]; if (!f) return; const lb = $('.imgup', sh); lb.classList.add('loading'); try { image = await uploadImage(f); lb.innerHTML = `<img src="${imgUrl(image)}" alt=""><input type="file" accept="image/*" id="pimgf" hidden>`; $('#pimgf', sh).onchange = e.target.onchange; } catch (er) { fail(er); } lb.classList.remove('loading'); };
+  const drawUnits = () => { const el = $('#unl', sh); if (!el) return; el.innerHTML = units.length ? `<table class="dt"><thead><tr><th>Tên đơn vị</th><th class="n">Giá trị quy đổi</th><th class="n">Giá bán</th><th>Mã vạch</th><th></th></tr></thead><tbody>${units.map((u, i) => `<tr><td><input class="u_n" data-i="${i}" value="${esc(u.unit)}" placeholder="thùng"></td><td class="n"><input class="sm u_r" data-i="${i}" value="${qtyF(u.rate)}" inputmode="decimal"></td><td class="n"><input class="sm money u_p" data-i="${i}" value="${money(u.price)}"></td><td><input class="u_b" data-i="${i}" value="${esc(u.barcode || '')}"></td><td><button type="button" class="cx" data-x="${i}">×</button></td></tr>`).join('')}</tbody></table>` : '<p class="mute">Chưa có đơn vị quy đổi.</p>'; moneyInputs(el);
+    $$('.u_n', el).forEach(i => i.onchange = () => { units[+i.dataset.i].unit = i.value.trim(); }); $$('.u_r', el).forEach(i => i.onchange = () => { units[+i.dataset.i].rate = parseQty(i.value) || 1; }); $$('.u_p', el).forEach(i => i.onchange = () => { units[+i.dataset.i].price = parseMoney(i.value); }); $$('.u_b', el).forEach(i => i.onchange = () => { units[+i.dataset.i].barcode = i.value.trim(); });
+    $$('[data-x]', el).forEach(x => x.onclick = () => { units.splice(+x.dataset.x, 1); drawUnits(); }); };
+  const ua = $('#unadd', sh); if (ua) ua.onclick = () => { units.push({ unit: '', rate: 1, price: 0, barcode: '' }); drawUnits(); };
+  drawUnits();
+  const drawCombo = () => { const el = $('#cbl', sh); if (!el) return; el.innerHTML = combo.length ? `<table class="dt"><thead><tr><th>Hàng thành phần</th><th class="n">Số lượng</th>${gv ? '<th class="n">Giá vốn</th>' : ''}<th></th></tr></thead><tbody>${combo.map((c, i) => { const pp = S.products.find(x => x.id === c.product_id) || {}; return `<tr><td>${esc(pp.name || '?')}</td><td class="n"><input class="sm c_q" data-i="${i}" value="${qtyF(c.qty)}"></td>${gv ? `<td class="n">${money((pp.cost || 0) * c.qty)}</td>` : ''}<td><button type="button" class="cx" data-x="${i}">×</button></td></tr>`; }).join('')}</tbody></table>${gv ? `<p class="mute small">Giá vốn combo: <b>${money(combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0))}</b></p>` : ''}` : '<p class="mute">Chưa có hàng thành phần.</p>';
+    $$('.c_q', el).forEach(i => i.onchange = () => { combo[+i.dataset.i].qty = parseQty(i.value) || 1; drawCombo(); }); $$('[data-x]', el).forEach(x => x.onclick = () => { combo.splice(+x.dataset.x, 1); drawCombo(); }); };
+  if (kind === 'combo') { picker($('#cbq', sh), { list: () => S.products.filter(x => x.kind === 'hang' && x.active), text: x => x.name, keys: x => x.code, sub: x => esc(x.code), openOnFocus: false, onPick: x => { const c = combo.find(y => y.product_id === x.id); if (c) c.qty++; else combo.push({ product_id: x.id, qty: 1 }); $('#cbq', sh).value = ''; drawCombo(); } }); drawCombo(); }
   const save = async (btn, again) => {
     const f = $('#pform', sh), g = n => f.elements[n] ? f.elements[n].value : undefined;
     if (!g('name').trim()) { $('#perr', sh).textContent = 'Nhập tên hàng'; return; }
+    if (kind === 'combo' && !combo.length) { $('#perr', sh).textContent = 'Combo cần ít nhất 1 hàng thành phần'; return; }
+    if (units.some(u => !u.unit || !(u.rate > 0))) { $('#perr', sh).textContent = 'Đơn vị quy đổi cần có tên và giá trị quy đổi'; return; }
     busy(btn, true);
     try {
-      const row = { barcode: g('barcode').trim(), name: g('name').trim(), unit: g('unit').trim(), price: parseMoney(g('price')), min_stock: parseQty(g('min')), track_stock: f.elements.track.checked, note: g('note').trim(), category_id: await catId(g('cat')) };
+      const row = { kind, barcode: g('barcode').trim(), name: g('name').trim(), unit: g('unit').trim(), price: parseMoney(g('price')), note: (g('note') || '').trim(), category_id: await catId(g('cat')), image, sell_direct: f.elements.direct.checked, online: f.elements.online.checked };
+      if (kind === 'hang') { row.min_stock = parseQty(g('min')); row.location = g('loc').trim(); row.track_stock = f.elements.track.checked; } else row.track_stock = false;
       if (g('code').trim()) row.code = g('code').trim().toUpperCase();
-      if (gv) row.cost = parseMoney(g('cost'));
+      if (gv && kind !== 'combo') row.cost = parseMoney(g('cost'));
       if (row.barcode && S.products.some(x => x.barcode === row.barcode && x.id !== p.id)) throw new Error('Mã vạch này đã dùng cho hàng khác');
-      if (isNew) { row.stock = parseQty(g('stock')); ok(await sb.from('bh_products').insert(row)); } else ok(await sb.from('bh_products').update(row).eq('id', p.id));
+      let id = p.id;
+      if (isNew) { if (kind === 'hang') row.stock = parseQty(g('stock')); id = ok(await sb.from('bh_products').insert(row).select('id').single()).id; } else ok(await sb.from('bh_products').update(row).eq('id', p.id));
+      if (kind === 'hang') { ok(await sb.from('bh_product_units').delete().eq('product_id', id)); if (units.length) ok(await sb.from('bh_product_units').insert(units.map(u => ({ product_id: id, unit: u.unit, rate: u.rate, price: u.price, barcode: u.barcode || '' })))); }
+      if (kind === 'combo') { ok(await sb.from('bh_combo_items').delete().eq('combo_id', id)); ok(await sb.from('bh_combo_items').insert(combo.map(c => ({ combo_id: id, product_id: c.product_id, qty: c.qty })))); }
       toast('Đã lưu ' + row.name); closeModal(); await after();
-      if (again) productForm(null, after);
+      if (again) productForm(null, after, kind);
     } catch (e) { $('#perr', sh).textContent = e.message; busy(btn, false); }
   };
   $('#psave', sh).onclick = e => save(e.target, false);
   const s2 = $('#psave2', sh); if (s2) s2.onclick = e => save(e.target, true);
 }
+// In tem mã vạch (khổ 2 tem / hàng, giấy decal)
+export async function printLabels(rows) {
+  const sh = openModal(`${modalHead('In tem mã', rows.length + ' mặt hàng')}<label class="f"><span>Số tem mỗi hàng</span><input id="lbn" value="1" inputmode="numeric"></label>
+    <label class="f"><span>Khổ tem</span><select id="lbs"><option value="2">2 tem / hàng (khổ 72mm)</option><option value="3">3 tem / hàng (khổ 105mm)</option><option value="1">1 tem (khổ 50x30mm)</option></select></label>
+    <label class="chk"><input type="checkbox" id="lbp" checked> In giá bán</label><label class="chk"><input type="checkbox" id="lbshop" checked> In tên cửa hàng</label>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="lbok">${icon('print')} In tem</button></div>`);
+  $('#lbok', sh).onclick = async () => {
+    await loadScript('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js');
+    const n = Math.max(1, Math.min(200, parseInt($('#lbn', sh).value) || 1)), per = +$('#lbs', sh).value, price = $('#lbp', sh).checked, shop = $('#lbshop', sh).checked;
+    const labels = rows.flatMap(p => Array(n).fill(p));
+    const svg = code => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); try { window.JsBarcode(el, code, { format: 'CODE128', height: 34, width: 1.4, fontSize: 11, margin: 0, displayValue: true }); } catch (e) { return ''; } return el.outerHTML; };
+    const w = per === 1 ? '50mm' : per === 2 ? '35mm' : '33mm';
+    const body = `<style>@page{size:${per === 1 ? '50mm 30mm' : per === 2 ? '72mm auto' : '105mm auto'};margin:1mm}body{width:auto!important}.lb{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:${w};height:${per === 1 ? '28mm' : '22mm'};overflow:hidden;text-align:center;font-size:9px;vertical-align:top;margin:0 .5mm 1mm;page-break-inside:avoid}.lb b{font-size:9.5px;line-height:1.15;max-height:2.3em;overflow:hidden}.lb svg{max-width:100%;height:auto}.pr{font-weight:700;font-size:11px}</style>`
+      + labels.map(p => `<div class="lb">${shop ? `<div>${esc(S.shop.name || '')}</div>` : ''}<b>${esc(p.name)}</b>${svg(p.barcode || p.code)}${price ? `<div class="pr">${money(p.price)} đ</div>` : ''}</div>`).join('');
+    closeModal(); printHtml(body, { size: 'label' });
+  };
+}
+
 function importProducts(after) {
   const sh = openModal(`${modalHead('Nhập hàng hóa từ file dữ liệu')}
     <p>File Excel gồm các cột: <b>Mã hàng</b>, <b>Tên hàng</b>, Mã vạch, Nhóm hàng, Đơn vị, <b>Giá bán</b>, Giá vốn, Tồn kho, Tồn tối thiểu.</p>

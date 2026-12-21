@@ -3,32 +3,38 @@ import { sb, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loa
 import { renderPOS } from './pos.js';
 import { pageDashboard, pageCash } from './dash.js';
 import { pageProducts, pagePrices, pageChecks, pageWriteoffs } from './goods.js';
-import { pageInvoices, pageReturns, pageOrders, pageDeliveries, pagePurchases, pagePurchaseReturns } from './trans.js';
-import { pagePartners, pageShippers } from './partners.js';
-import { pageStaff, pageShifts, pageTimesheet, pagePayroll, clockBox } from './staff.js';
+import { pageInvoices, pageReturns, pageOrders, pageDeliveries, pagePurchases, pagePurchaseReturns, pageDeliveryBoard } from './trans.js';
+import { pagePartners, pageShippers, pageCustomerGroups, pageCare } from './partners.js';
+import { pageStaff, pageShifts, pageTimesheet, pagePayroll, clockBox, pageSchedule, pageCommission, pageStaffSettings } from './staff.js';
+import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } from './online.js';
 import { pageReport, pageSettings } from './report.js';
 
 const app = $('#app'), boot = $('#boot');
 const yes = () => true;
-// [khóa, nhãn, biểu tượng, quyền, trang con]
+// Menu ngang: [khóa, nhãn, quyền, các cột [tiêu đề cột, [[trang, nhãn, quyền]]]]
 const MENU = [
-  ['tongquan', 'Tổng quan', 'home', yes],
-  ['hanghoa', 'Hàng hóa', 'box', yes, [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')], ['kiemkho', 'Kiểm kho', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]],
-  ['giaodich', 'Giao dịch', 'receipt', yes, [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes], ['vandon', 'Vận đơn', yes], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]],
-  ['doitac', 'Đối tác', 'users', yes, [['khachhang', 'Khách hàng', yes], ['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['doitacgiaohang', 'Đối tác giao hàng', yes]]],
-  ['nhanvienm', 'Nhân viên', 'user', yes, [['nhanvien', 'Nhân viên', isAdmin], ['calamviec', 'Ca làm việc', isAdmin], ['chamcong', 'Chấm công', yes], ['bangluong', 'Bảng lương', isAdmin]]],
-  ['soquy', 'Sổ quỹ', 'wallet', () => can('quy')],
-  ['baocao', 'Báo cáo', 'chart', () => can('baocao'), [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes], ['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=dathang', 'Đặt hàng & giao hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=tonkho', 'Tồn kho', yes]]]
+  ['tongquan', 'Tổng quan', yes],
+  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['nhomhang', 'Nhóm hàng', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
+  ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]]]],
+  ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Giao hàng', [['vandon', 'Vận đơn', yes], ['quanlygiaohang', 'Quản lý giao hàng', yes], ['doitacgiaohang', 'Đối tác giao hàng', yes]]]]],
+  ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
+  ['nhanvienm', 'Nhân viên', yes, [['', [['nhanvien', 'Danh sách nhân viên', isAdmin], ['lichlamviec', 'Lịch làm việc', yes], ['chamcong', 'Bảng chấm công', yes], ['bangluong', 'Bảng lương', isAdmin], ['hoahong', 'Bảng hoa hồng', isAdmin], ['thietlapnv', 'Thiết lập nhân viên', isAdmin]]]]],
+  ['soquy', 'Sổ quỹ', () => can('quy')],
+  ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')]]]]],
+  ['banonlinem', 'Bán online', yes, [['', [['banonline', 'Bán online', yes], ['website', 'Website bán hàng', isAdmin]]]]],
+  ['thuem', 'Thuế & Kế toán', () => can('baocao'), [['', [['thue', 'Thuế & Kế toán', yes], ['hoadondientu', 'Hóa đơn điện tử', yes]]]]]
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q),
-  dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
-  khachhang: m => pagePartners(m, 'kh'), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
-  nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m),
-  soquy: m => pageCash(m), baocao: async (m, q) => { await ensure('p'); return pageReport(m, q); }, caidat: m => pageSettings(m)
+  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q),
+  dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
+  khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
+  nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
+  soquy: m => pageCash(m), baocao: async (m, q) => { await ensure('p'); return pageReport(m, q); }, caidat: m => pageSettings(m),
+  banonline: m => pageOnline(m), website: m => pageWebsite(m), thue: m => pageTax(m), hoadondientu: m => pageEinvoice(m)
 };
-const parentOf = k => (MENU.find(x => x[0] === k || (x[4] || []).some(s => s[0].split('?')[0] === k)) || [])[0];
+const subs = x => (x[3] || []).flatMap(c => c[1]);
+const parentOf = (k, h) => (MENU.find(x => x[0] === k || subs(x).some(s => s[0] === h)) || MENU.find(x => subs(x).some(s => s[0].split('?')[0] === k)) || [])[0];
 const deny = m => { m.innerHTML = '<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền bán hàng</h2></div></div>'; };
 
 function showLogin(msg = '', setup = false) {
@@ -72,38 +78,55 @@ async function start() {
 }
 
 function shell() {
-  const menu = MENU.filter(x => x[3]()).map(x => [x[0], x[1], x[2], x[3], (x[4] || []).filter(s => s[2]())]).filter(x => !x[4].length || x[4].length);
+  const menu = MENU.filter(x => x[2]()).map(x => [x[0], x[1], x[2], (x[3] || []).map(([h, it]) => [h, it.filter(i => i[2]())]).filter(c => c[1].length)]).filter(x => !(MENU.find(y => y[0] === x[0])[3]) || x[3].length);
   app.innerHTML = `<header class="top"><a class="brand" href="#/tongquan"><img src="logo-mark.png" alt=""><b>${esc(S.shop.name || 'Thảo Nguyên Bán Hàng')}</b></a>
-      <div class="tright"><button class="tbtn" id="tclock" title="Chấm công">${icon('clock')}<span>Chấm công</span></button>
-      <div class="umenu"><button class="uchip" id="ubtn">${icon('user')}<span>${esc(S.me.name)}<small>${ROLES[S.me.role]}</small></span>${icon('chev')}</button>
-        <div class="udrop" hidden><a href="#/caidat">${icon('gear')} Thiết lập</a><a href="#/caidat" data-me="1">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
-    <nav class="menu"><div class="mwrap">${menu.map(([k, l, i, , sub]) => sub.length ? `<div class="mi has" data-k="${k}"><button class="ml">${icon(i)}<span>${l}</span>${icon('chev')}</button><div class="mdrop">${sub.map(([sk, sl]) => `<a href="#/${sk}" data-sk="${sk}">${sl}</a>`).join('')}</div></div>` : `<div class="mi" data-k="${k}"><a class="ml" href="#/${k}">${icon(i)}<span>${l}</span></a></div>`).join('')}</div>
+      <div class="tright"><button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
+      <button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
+      <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
+        <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a><a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
+    <nav class="menu"><div class="mwrap">${menu.map(([k, l, , cols]) => cols.length ? `<div class="mi has" data-k="${k}"><button class="ml">${l}</button><div class="mdrop${cols.length > 1 ? ' mega' : ''}">${cols.map(([h, it]) => `<div class="mcol">${h ? `<div class="mch">${h}</div>` : ''}${it.map(([sk, sl]) => `<a href="#/${sk}" data-sk="${sk}">${sl}</a>`).join('')}</div>`).join('')}</div></div>` : `<div class="mi" data-k="${k}"><a class="ml" href="#/${k}">${l}</a></div>`).join('')}</div>
       ${can('ban') ? `<a class="sell" href="#/banhang">${icon('cart')} Bán hàng</a>` : ''}</nav>
     <main id="main"></main>
     <nav class="bnav">${[['tongquan', 'Tổng quan', 'home'], ['hoadon', 'Hóa đơn', 'receipt'], can('ban') && ['banhang', 'Bán hàng', 'cart'], ['hanghoa', 'Hàng hóa', 'box']].filter(Boolean).map(([k, l, i]) => `<a href="#/${k}" data-k="${k}"${k === 'banhang' ? ' class="bsell"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}<button id="more">${icon('menu')}<span>Thêm</span></button></nav>`;
-  // menu xổ xuống: rê chuột trên máy tính, bấm trên điện thoại / màn chạm
   $$('.mi.has').forEach(mi => {
     $('.ml', mi).onclick = e => { e.stopPropagation(); const open = mi.classList.contains('open'); $$('.mi.open').forEach(x => x.classList.remove('open')); if (!open) mi.classList.add('open'); };
-    $$('.mdrop a', mi).forEach(a => a.addEventListener('click', () => mi.classList.remove('open')));
+    $$('.mdrop a', mi).forEach(a => a.addEventListener('click', () => { mi.classList.remove('open'); mi.classList.add('closing'); setTimeout(() => mi.classList.remove('closing'), 400); }));
   });
   document.addEventListener('click', () => { $$('.mi.open').forEach(x => x.classList.remove('open')); const u = $('.udrop'); if (u) u.hidden = true; });
   $('#ubtn').onclick = e => { e.stopPropagation(); const u = $('.udrop'); u.hidden = !u.hidden; };
+  $('#umine').onclick = () => { sessionStorage.setItem('tnbh-set-tab', 'me'); };
   $('#ulogout').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
   $('#tclock').onclick = () => clockBox().catch(fail);
+  $('#thelp').onclick = () => openModal(`${modalHead('Hỗ trợ sử dụng')}<ul class="help"><li><b>Bán hàng:</b> bấm nút <b>Bán hàng</b> góc phải. Tìm hàng (F3), chọn khách (F4), thanh toán (F9).</li><li><b>Thêm hàng hóa:</b> Hàng hóa → Danh sách hàng hóa → <b>+ Tạo mới</b> hoặc <b>Import file</b> (có file mẫu).</li><li><b>Nhập hàng:</b> Mua hàng → Nhập hàng → <b>+ Nhập hàng</b>. Tồn kho và giá vốn tự cập nhật.</li><li><b>Bán giao hàng:</b> trong màn hình bán hàng chọn <b>Bán giao hàng</b>, theo dõi ở Đơn hàng → Vận đơn.</li><li><b>Nhân viên:</b> Nhân viên → Danh sách nhân viên → <b>+ Nhân viên</b>, chọn quyền cho từng người.</li><li><b>Website bán hàng:</b> Bán online → Website bán hàng → bật “Mở bán online”, gửi link cho khách.</li></ul>`);
+  $('#tbell').onclick = () => notifications(true);
+  notifications(false);
   $('#more').onclick = () => {
-    const sh = openModal(`${modalHead('Tất cả chức năng', esc(S.me.name) + ' · ' + ROLES[S.me.role])}${menu.filter(x => x[4].length).map(([, l, , , sub]) => `<h3>${l}</h3><div class="moregrid">${sub.map(([sk, sl]) => `<a href="#/${sk}"><span>${sl}</span></a>`).join('')}</div>`).join('')}
-      <h3>Khác</h3><div class="moregrid">${menu.filter(x => !x[4].length).map(([k, l, i]) => `<a href="#/${k}">${icon(i)}<span>${l}</span></a>`).join('')}<a href="#/caidat">${icon('gear')}<span>Thiết lập</span></a><a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a></div>`);
+    const sh = openModal(`${modalHead('Tất cả chức năng', esc(S.me.name) + ' · ' + ROLES[S.me.role])}${menu.map(([k, l, , cols]) => `<h3>${l}</h3><div class="moregrid">${cols.length ? cols.flatMap(c => c[1]).map(([sk, sl]) => `<a href="#/${sk}"><span>${sl}</span></a>`).join('') : `<a href="#/${k}"><span>${l}</span></a>`}</div>`).join('')}
+      <h3>Khác</h3><div class="moregrid"><a href="#/caidat">${icon('gear')}<span>Thiết lập</span></a><a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a></div>`);
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
     $('#mclock', sh).onclick = e => { e.preventDefault(); clockBox().catch(fail); };
   };
+}
+async function notifications(show) {
+  try {
+    const [on, low, cod] = await Promise.all([sb.from('bh_orders').select('id,code,customer_name,total,created_at').eq('source', 'online').eq('status', 'tam').order('created_at', { ascending: false }).limit(20).then(ok),
+      ensure('p').then(() => S.products.filter(p => p.active && p.track_stock && p.kind === 'hang' && p.stock <= p.min_stock)),
+      sb.from('bh_invoices').select('id').eq('status', 'done').eq('cod_collected', false).gt('cod', 0).eq('delivery_status', 'thanh_cong').limit(100).then(ok).catch(() => [])]);
+    const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
+    if (!show) return;
+    const sh = openModal(`${modalHead('Thông báo')}<div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
+      ${low.length ? `<a href="#/hanghoa?f=low" class="noti">${icon('box')}<div><b>${low.length} hàng dưới định mức tồn</b><span>${esc(low.slice(0, 4).map(p => p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
+      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${n ? '' : '<p class="mute center-t">Không có thông báo mới.</p>'}</div>`);
+    $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
+  } catch (e) { if (show) fail(e); }
 }
 
 async function route() {
   if (!S.me) return;
   const h = location.hash.replace(/^#\/?/, '') || 'tongquan';
   const [k, qs] = h.split('?');
-  const page = PAGES[k] ? k : 'tongquan', par = parentOf(page);
-  $$('.mi').forEach(mi => mi.classList.toggle('on', mi.dataset.k === par || mi.dataset.k === page));
+  const page = PAGES[k] ? k : 'tongquan', par = parentOf(page, h);
+  $$('.mi').forEach(mi => mi.classList.toggle('on', mi.dataset.k === par));
   $$('.mdrop a').forEach(a => a.classList.toggle('on', a.dataset.sk === h || a.dataset.sk === page));
   $$('.bnav a').forEach(a => a.classList.toggle('on', a.dataset.k === page));
   document.body.classList.toggle('in-pos', page === 'banhang');

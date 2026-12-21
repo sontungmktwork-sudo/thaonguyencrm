@@ -51,7 +51,8 @@ export function can(k) {
   const v = (S.me.perms || {})[k];
   return v === undefined ? !!(PERMS.find(p => p[0] === k) || [])[2] : v === true;
 }
-export const METHODS = { tien_mat: 'Tiền mặt', chuyen_khoan: 'Chuyển khoản', the: 'Thẻ' };
+export const METHODS = { tien_mat: 'Tiền mặt', chuyen_khoan: 'Chuyển khoản', the: 'Thẻ', vi: 'Ví điện tử' };
+export const FUNDS = { tien_mat: ['tien_mat'], ngan_hang: ['chuyen_khoan', 'the'], vi: ['vi'] };
 export const nameOf = u => (S.staff.find(s => s.username === u) || {}).name || u || '';
 
 async function all(q) { // tải hết (vượt giới hạn 1000 dòng)
@@ -59,7 +60,7 @@ async function all(q) { // tải hết (vượt giới hạn 1000 dòng)
   for (;;) { const d = ok(await q().range(from, from + 999)); out = out.concat(d); if (d.length < 1000) break; from += 1000; }
   return out;
 }
-export async function loadProducts() { S.products = await all(() => sb.from('bh_products').select('*').order('name')); S.loaded.p = 1; return S.products; }
+export async function loadProducts() { S.products = (await all(() => sb.from('bh_products').select('*').order('name'))).map(p => ({ ...p, kind: p.kind || 'hang', sell_direct: p.sell_direct !== false, online: p.online !== false })); S.loaded.p = 1; return S.products; }
 export async function loadCats() { S.cats = ok(await sb.from('bh_categories').select('*').order('name')); return S.cats; }
 export async function loadCustomers() { S.customers = await all(() => sb.from('bh_customers').select('*').order('name')); S.loaded.c = 1; return S.customers; }
 export async function loadSuppliers() { S.suppliers = await all(() => sb.from('bh_suppliers').select('*').order('name')); S.loaded.s = 1; return S.suppliers; }
@@ -72,11 +73,11 @@ export const catName = id => (S.cats.find(c => c.id === id) || {}).name || '';
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const NF = new Intl.NumberFormat('vi-VN');
+const NF = new Intl.NumberFormat('en-US');
 export const money = n => NF.format(Math.round(Number(n) || 0));
-export const qtyF = n => { const v = Number(n) || 0; return Number.isInteger(v) ? NF.format(v) : v.toLocaleString('vi-VN', { maximumFractionDigits: 3 }); };
+export const qtyF = n => { const v = Number(n) || 0; return Number.isInteger(v) ? NF.format(v) : v.toLocaleString('en-US', { maximumFractionDigits: 3 }); };
 export const parseMoney = s => { const v = String(s ?? '').replace(/[^\d-]/g, ''); return v ? parseInt(v, 10) : 0; };
-export const parseQty = s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(v) ? v : 0; };
+export const parseQty = s => { const v = parseFloat(String(s ?? '').replace(/\s|,/g, '')); return isFinite(v) ? v : 0; };
 export const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
 export const match = (q, ...fields) => { const n = norm(q); if (!n) return true; const h = norm(fields.join(' ')); return n.split(/\s+/).every(w => h.includes(w)); };
 const pad = n => String(n).padStart(2, '0');
@@ -95,6 +96,11 @@ export function range(k) { // kỳ thời gian → [từ, đến] dạng yyyy-mm
     case 'month': return [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(t)];
     case 'lastmonth': return [ymd(new Date(t.getFullYear(), t.getMonth() - 1, 1)), ymd(new Date(t.getFullYear(), t.getMonth(), 0))];
     case 'year': return [ymd(new Date(t.getFullYear(), 0, 1)), ymd(t)];
+    case 'lastyear': return [ymd(new Date(t.getFullYear() - 1, 0, 1)), ymd(new Date(t.getFullYear() - 1, 11, 31))];
+    case 'week': { const m = new Date(t); m.setDate(t.getDate() - (t.getDay() + 6) % 7); return [ymd(m), ymd(t)]; }
+    case 'lastweek': { const m = new Date(t); m.setDate(t.getDate() - (t.getDay() + 6) % 7 - 7); const e = new Date(m); e.setDate(m.getDate() + 6); return [ymd(m), ymd(e)]; }
+    case 'quarter': return [ymd(new Date(t.getFullYear(), Math.floor(t.getMonth() / 3) * 3, 1)), ymd(t)];
+    case 'lastquarter': { const q = Math.floor(t.getMonth() / 3) * 3; return [ymd(new Date(t.getFullYear(), q - 3, 1)), ymd(new Date(t.getFullYear(), q, 0))]; }
     default: return ['2000-01-01', ymd(t)];
   }
 }
@@ -316,84 +322,164 @@ export const badge = (t, c = '') => `<span class="bdg ${c}">${t}</span>`;
 export const stBadge = s => s === 'cancelled' ? badge('Đã hủy', 'red') : badge('Hoàn thành', 'green');
 export const icon = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 
-// ======================= TRANG DANH SÁCH KIỂU KIOTVIET =======================
-// Bộ lọc bên trái, ô tìm + nút bên phải, bảng có dòng mở chi tiết ngay bên dưới.
-const TIME_OPTS = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7d', '7 ngày qua'], ['30d', '30 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['year', 'Năm nay'], ['all', 'Toàn thời gian'], ['custom', 'Tùy chỉnh']];
+// ======================= TRANG DANH SÁCH (bố cục kiểu KiotViet) =======================
+// Cột trái: tiêu đề + 1 khung bộ lọc. Phải: ô tìm, nút, bảng (ô chọn, dòng tổng, bấm dòng mở chi tiết).
+export const TIME_GROUPS = [['Theo ngày', [['today', 'Hôm nay'], ['yesterday', 'Hôm qua']]], ['Theo tuần', [['week', 'Tuần này'], ['lastweek', 'Tuần trước'], ['7d', '7 ngày qua']]],
+  ['Theo tháng', [['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['30d', '30 ngày qua']]], ['Theo quý', [['quarter', 'Quý này'], ['lastquarter', 'Quý trước']]],
+  ['Theo năm', [['year', 'Năm nay'], ['lastyear', 'Năm trước'], ['all', 'Toàn thời gian']]]];
+export const TIME_LABEL = Object.fromEntries(TIME_GROUPS.flatMap(g => g[1]));
+const tsOf = (st, k) => k === 'rk' ? st : (st[k] = st[k] || { rk: 'all', from: range('all')[0], to: range('all')[1] });
+export const inTime = (v, t) => { if (!t || t.rk === 'all' && !t.custom) return true; if (!v) return false; const d = ymd(new Date(v)); return d >= t.from && d <= t.to; };
 function fboxHtml(f, st) {
   let inner = '';
-  if (f.type === 'time') inner = `<div class="opts">${TIME_OPTS.map(([k, l]) => `<label class="opt"><input type="radio" name="f_rk" value="${k}"${st.rk === k ? ' checked' : ''}> ${l}</label>`).join('')}</div>
-    <div class="fcus"${st.rk === 'custom' ? '' : ' hidden'}><input type="date" class="ffrom" value="${st.from}"><input type="date" class="fto" value="${st.to}"></div>`;
-  else if (f.type === 'radio') inner = `<div class="opts">${f.options.map(([v, l]) => `<label class="opt"><input type="radio" name="f_${f.k}" value="${esc(v)}"${String(st[f.k]) === String(v) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
-  else if (f.type === 'checks') inner = `<div class="opts">${f.options.map(([v, l]) => `<label class="opt"><input type="checkbox" name="f_${f.k}" value="${esc(v)}"${(st[f.k] || []).includes(v) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
-  else if (f.type === 'select') inner = `<select name="f_${f.k}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(st[f.k]) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-  return `<div class="fbox" data-k="${f.k}"><h3>${f.t}</h3>${inner}</div>`;
+  const v = st[f.k];
+  if (f.type === 'time') {
+    const t = tsOf(st, f.k), cus = t.rk === 'custom';
+    inner = `<label class="trow"><input type="radio" name="tr_${f.k}" value="p"${cus ? '' : ' checked'}><button type="button" class="tpick">${esc(TIME_LABEL[cus ? 'all' : t.rk] || 'Toàn thời gian')}<span>›</span></button></label>
+      <label class="trow"><input type="radio" name="tr_${f.k}" value="c"${cus ? ' checked' : ''}><button type="button" class="tcus">${cus ? `${t.from.split('-').reverse().join('/')} – ${t.to.split('-').reverse().join('/')}` : 'Tùy chỉnh'}<span>${icon('cal')}</span></button></label>
+      <div class="fcus"${cus ? '' : ' hidden'}><input type="date" class="ffrom" value="${t.from}"><input type="date" class="fto" value="${t.to}"></div>`;
+  } else if (f.type === 'radio') inner = `<div class="opts">${f.options.map(([o, l]) => `<label class="opt"><input type="radio" name="f_${f.k}" value="${esc(o)}"${String(v) === String(o) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
+  else if (f.type === 'checks') inner = `<div class="opts">${f.options.map(([o, l]) => `<label class="opt"><input type="checkbox" name="f_${f.k}" value="${esc(o)}"${(v || []).includes(o) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
+  else if (f.type === 'pills') inner = `<div class="pills">${f.options.map(([o, l]) => `<button type="button" class="pill${String(v) === String(o) ? ' on' : ''}" data-v="${esc(o)}">${esc(l)}</button>`).join('')}</div>`;
+  else if (f.type === 'select') inner = `<select name="f_${f.k}">${f.options.map(([o, l]) => `<option value="${esc(o)}"${String(v) === String(o) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  else if (f.type === 'tags') inner = `<div class="tagbox">${(v || []).map(o => { const op = f.options.find(x => String(x[0]) === String(o)); return op ? `<span class="tag">${esc(op[1])}<button type="button" data-x="${esc(o)}">×</button></span>` : ''; }).join('')}
+      <select class="tagadd"><option value="">${(v || []).length ? '+ thêm' : (f.placeholder || 'Chọn')}</option>${f.options.filter(o => !(v || []).includes(o[0])).map(([o, l]) => `<option value="${esc(o)}">${esc(l)}</option>`).join('')}</select></div>`;
+  else if (f.type === 'range') inner = `${f.sub ? `<div class="fsub">${f.sub}</div>` : ''}<label class="rg"><span>Từ</span><input class="money rmin" placeholder="Nhập giá trị" value="${v && v.min != null ? money(v.min) : ''}"></label><label class="rg"><span>Tới</span><input class="money rmax" placeholder="Nhập giá trị" value="${v && v.max != null ? money(v.max) : ''}"></label>`;
+  else if (f.type === 'text') inner = `<input class="ftext" placeholder="${esc(f.placeholder || '')}" value="${esc(v || '')}">`;
+  return `<div class="fsec" data-k="${f.k}"><div class="fh"><h3>${f.t}</h3>${f.link ? `<button type="button" class="lnk flink">${f.link.t}</button>` : ''}</div>${f.hint ? `<div class="fsub">${f.hint}</div>` : ''}${inner}</div>`;
 }
+export const inRange = (x, r) => !r || ((r.min == null || x >= r.min) && (r.max == null || x <= r.max));
+function timePopover(btn, cur, cb) {
+  $$('.tpop').forEach(x => x.remove());
+  const pop = document.createElement('div'); pop.className = 'tpop';
+  pop.innerHTML = TIME_GROUPS.map(([g, os]) => `<div class="tgp"><div class="tgh">${g}</div>${os.map(([k, l]) => `<button type="button" class="${cur === k ? 'on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>`).join('');
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect(); pop.style.top = (r.bottom + window.scrollY + 4) + 'px'; pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 10) + 'px';
+  $$('button', pop).forEach(b => b.onclick = e => { e.stopPropagation(); pop.remove(); cb(b.dataset.k); });
+  setTimeout(() => document.addEventListener('click', function h(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('click', h); } }), 0);
+}
+export const emptyState = (t = 'Không tìm thấy kết quả', sub = '') => `<div class="emptyst"><div class="eic">${icon('inbox')}</div><b>${t}</b>${sub ? `<p>${sub}</p>` : ''}</div>`;
 export function listPage(m, cfg) {
   const st = cfg.state;
   (cfg.filters || []).forEach(f => {
-    if (f.type === 'time') { if (!st.rk) { st.rk = f.def || 'month'; [st.from, st.to] = range(st.rk); } }
+    if (f.type === 'time') { const t = tsOf(st, f.k); if (f.k === 'rk' ? !st.rk : !t._init) { t.rk = f.def || 'all'; [t.from, t.to] = range(t.rk); t._init = 1; } }
     else if (st[f.k] === undefined) st[f.k] = f.def;
   });
   if (st.q === undefined) st.q = '';
+  const hideKey = 'tnbh-cols-' + (cfg.key || cfg.title);
+  let hidden; try { hidden = JSON.parse(localStorage.getItem(hideKey)); } catch (e) { hidden = null; }
+  const allCols = () => cfg.cols(st);
+  if (!hidden) hidden = allCols().filter(c => c.hide).map(c => c.t);
+  const cols = () => allCols().filter(c => !hidden.includes(c.t));
   m.innerHTML = `<div class="lp${cfg.filters && cfg.filters.length ? '' : ' nofil'}">
-    <aside class="lside"><div class="lsh"><h1>${cfg.title}</h1><button class="x lfclose" aria-label="Đóng">×</button></div>${(cfg.filters || []).map(f => fboxHtml(f, st)).join('')}${cfg.sideExtra || ''}</aside>
+    <aside class="lside"><div class="lsh"><h1>${cfg.title}</h1><button class="x lfclose" aria-label="Đóng">×</button></div>${cfg.filters && cfg.filters.length ? `<div class="fcard">${cfg.filters.map(f => fboxHtml(f, st)).join('')}</div>` : ''}${cfg.sideExtra || ''}</aside>
     <div class="lov"></div>
     <section class="lmain"><h1 class="lmt">${cfg.title}</h1>
-      <div class="ltool">${cfg.noSearch ? '' : `<div class="srch">${icon('search')}<input class="lq" placeholder="${cfg.placeholder || 'Tìm kiếm'}" value="${esc(st.q)}"></div>`}
-        ${cfg.filters && cfg.filters.length ? `<button class="btn lfbtn">${icon('filter')} Lọc</button>` : ''}<div class="pact">${cfg.actions || ''}</div></div>
-      ${cfg.top || ''}<div class="lsum"></div><div class="card flush ltable"><div class="lbody"><div class="center"><div class="spin"></div></div></div></div></section></div>`;
+      <div class="ltool">${cfg.noSearch ? '<span class="grow"></span>' : `<div class="srch lsrch">${icon('search')}<input class="lq" placeholder="${cfg.placeholder || 'Tìm kiếm'}" value="${esc(st.q)}"><button class="sfil" title="Bộ lọc">${icon('sliders')}</button></div>`}
+        <div class="pact">${cfg.actions || ''}${cfg.noCols ? '' : `<button class="btn ol icon lcols" title="Ẩn / hiện cột">${icon('cols')}</button>`}</div></div>
+      ${cfg.top || ''}<div class="lsum"></div><div class="lbulk" hidden></div><div class="card flush ltable"><div class="lbody"><div class="center"><div class="spin"></div></div></div></div></section></div>`;
   const side = $('.lside', m), lp = $('.lp', m);
   const openF = on => lp.classList.toggle('fopen', on);
-  const fb = $('.lfbtn', m); if (fb) fb.onclick = () => openF(true);
+  const sf = $('.sfil', m); if (sf) sf.onclick = () => { if (matchMedia('(max-width:900px)').matches) openF(true); else { const f = $('.fcard input,.fcard select', m); if (f) f.focus(); } };
   $('.lfclose', m).onclick = () => openF(false); $('.lov', m).onclick = () => openF(false);
-  let rows = [], shown = 600, openId = null;
-  const api = { st, reload, redraw, rows: () => rows };
+  let rows = [], shown = 500, openId = null, sel = new Set();
+  const api = { st, reload, redraw, rows: () => rows, list: () => list(), selected: () => list().filter(r => sel.has(r)) };
   async function reload() {
-    try { rows = await cfg.load(st); redraw(); } catch (e) { $('.lbody', m).innerHTML = `<p class="err pad">${esc(e.message)}</p>`; }
+    try { rows = await cfg.load(st); sel = new Set(); redraw(); } catch (e) { $('.lbody', m).innerHTML = `<p class="err pad">${esc(e.message)}</p>`; }
   }
   function list() {
     let l = cfg.filter ? cfg.filter(rows, st) : rows;
     if (st.q && cfg.keys) l = l.filter(r => match(st.q, ...cfg.keys(r)));
     return l;
   }
-  function redraw() {
-    const l = list(), cols = cfg.cols(st);
-    const s = $('.lsum', m); s.innerHTML = cfg.sum ? cfg.sum(l, st) : ''; s.hidden = !s.innerHTML;
-    const view = l.slice(0, shown);
-    $('.lbody', m).innerHTML = `<div class="tw"><table class="dt kv-t"><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}">${c.t}</th>`).join('')}</tr></thead>
-      ${cfg.foot && l.length ? `<tbody class="ftop"><tr>${cfg.foot(l, st).map((f, i) => `<td class="${cols[i] && cols[i].n ? 'n' : ''}">${f ?? ''}</td>`).join('')}</tr></tbody>` : ''}
-      <tbody class="rows">${view.length ? view.map((r, i) => `<tr data-i="${i}" class="click${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}">${cols.map(c => `<td class="${c.n ? 'n' : ''}" data-l="${esc(c.t)}">${c.r ? c.r(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')
-        : `<tr><td colspan="${cols.length}" class="empty">${cfg.empty || 'Không có dữ liệu'}</td></tr>`}</tbody></table></div>
-      ${l.length > shown ? `<div class="center-t pad"><button class="btn lmore">Xem thêm (${l.length - shown})</button></div>` : ''}`;
-    const more = $('.lmore', m); if (more) more.onclick = () => { shown += 600; redraw(); };
-    if (cfg.after) cfg.after($('.lbody', m), view, api);
-    $$('tbody.rows tr[data-i]', m).forEach(tr => tr.onclick = e => {
-      if (e.target.closest('a,button,input,select,label')) return;
-      const r = view[+tr.dataset.i], nx = tr.nextElementSibling;
-      $$('tr.dx', m).forEach(x => x.remove()); $$('tr.open', m).forEach(x => x.classList.remove('open'));
-      if (nx && nx.classList.contains('dx') && openId === r) { openId = null; return; }
-      if (!cfg.detail) return;
-      openId = r; tr.classList.add('open');
-      const dx = document.createElement('tr'); dx.className = 'dx'; dx.innerHTML = `<td colspan="${cols.length}"><div class="dpanel"><div class="center"><div class="spin"></div></div></div></td>`;
-      tr.after(dx);
-      Promise.resolve(cfg.detail(r, $('.dpanel', dx), reload)).catch(er => { $('.dpanel', dx).innerHTML = `<p class="err">${esc(er.message)}</p>`; });
-    });
+  function drawBulk() {
+    const b = $('.lbulk', m); if (!cfg.bulk) return;
+    const n = api.selected().length; b.hidden = !n;
+    b.innerHTML = n ? `<span>Đã chọn <b>${n}</b></span>${cfg.bulk.map((x, i) => `<button class="btn sm ${x.danger ? 'danger ghost' : 'ol'}" data-b="${i}">${x.t}</button>`).join('')}<button class="lnk" data-clear>Bỏ chọn</button>` : '';
+    $$('[data-b]', b).forEach(x => x.onclick = async () => { await cfg.bulk[+x.dataset.b].fn(api.selected(), api); });
+    const c = $('[data-clear]', b); if (c) c.onclick = () => { sel.clear(); redraw(); };
   }
-  const q = $('.lq', m); if (q) q.oninput = () => { st.q = q.value; shown = 600; redraw(); };
+  function redraw() {
+    const l = list(), all = allCols(), cs = all.filter(c => !hidden.includes(c.t)), bulk = !!cfg.bulk, star = cfg.star;
+    const s = $('.lsum', m); s.innerHTML = cfg.sum ? cfg.sum(l, st) : ''; s.hidden = !s.innerHTML;
+    const view = l.slice(0, shown), extra = (bulk ? 1 : 0) + (star ? 1 : 0);
+    const footVals = cfg.foot && l.length ? (() => { const fv = cfg.foot(l, st); return cs.map(c => fv[all.indexOf(c)]); })() : null;
+    $('.lbody', m).innerHTML = l.length ? `<div class="tw"><table class="dt kv-t"><thead><tr>${bulk ? `<th class="ck"><input type="checkbox" class="ckall"${view.length && view.every(r => sel.has(r)) ? ' checked' : ''}></th>` : ''}${star ? `<th class="ck">${icon('star')}</th>` : ''}${cs.map(c => `<th class="${c.n ? 'n' : ''}">${c.t}</th>`).join('')}</tr></thead>
+      ${footVals ? `<tbody class="ftop"><tr>${extra ? `<td colspan="${extra}"></td>` : ''}${footVals.map((f, i) => `<td class="${cs[i].n ? 'n' : ''}">${f ?? ''}</td>`).join('')}</tr></tbody>` : ''}
+      <tbody class="rows">${view.map((r, i) => `<tr data-i="${i}" class="click${sel.has(r) ? ' sel' : ''}${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}">${bulk ? `<td class="ck"><input type="checkbox" class="ck1"${sel.has(r) ? ' checked' : ''}></td>` : ''}${star ? `<td class="ck"><button class="starb${star.get(r) ? ' on' : ''}" aria-label="Đánh dấu">${icon('star')}</button></td>` : ''}${cs.map(c => `<td class="${c.n ? 'n' : ''}${c.c ? ' ' + c.c : ''}" data-l="${esc(c.t)}">${c.r ? c.r(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${l.length > shown ? `<div class="center-t pad"><button class="btn lmore">Xem thêm (${l.length - shown})</button></div>` : ''}`
+      : emptyState(rows.length || st.q ? 'Không tìm thấy kết quả' : (cfg.emptyTitle || 'Chưa có dữ liệu'), cfg.empty || '');
+    const more = $('.lmore', m); if (more) more.onclick = () => { shown += 500; redraw(); };
+    if (cfg.after) cfg.after($('.lbody', m), view, api);
+    const ca = $('.ckall', m); if (ca) ca.onchange = () => { view.forEach(r => ca.checked ? sel.add(r) : sel.delete(r)); redraw(); };
+    $$('tbody.rows tr[data-i]', m).forEach(tr => {
+      const r = view[+tr.dataset.i];
+      const c1 = $('.ck1', tr); if (c1) c1.onchange = () => { c1.checked ? sel.add(r) : sel.delete(r); tr.classList.toggle('sel', c1.checked); drawBulk(); const a = $('.ckall', m); if (a) a.checked = view.every(x => sel.has(x)); };
+      const sb2 = $('.starb', tr); if (sb2) sb2.onclick = async e => { e.stopPropagation(); try { await star.toggle(r); sb2.classList.toggle('on', !!star.get(r)); } catch (er) { fail(er); } };
+      tr.onclick = e => {
+        if (e.target.closest('a,button,input,select,label,.ck')) return;
+        const nx = tr.nextElementSibling;
+        $$('tr.dx', m).forEach(x => x.remove()); $$('tr.open', m).forEach(x => x.classList.remove('open'));
+        if (nx && nx.classList.contains('dx') && openId === r) { openId = null; return; }
+        if (!cfg.detail) return;
+        openId = r; tr.classList.add('open');
+        const dx = document.createElement('tr'); dx.className = 'dx'; dx.innerHTML = `<td colspan="${cs.length + extra}"><div class="dpanel"><div class="center"><div class="spin"></div></div></div></td>`;
+        tr.after(dx);
+        Promise.resolve(cfg.detail(r, $('.dpanel', dx), reload)).catch(er => { $('.dpanel', dx).innerHTML = `<p class="err">${esc(er.message)}</p>`; });
+      };
+    });
+    drawBulk();
+  }
+  const q = $('.lq', m); if (q) q.oninput = () => { st.q = q.value; shown = 500; redraw(); };
+  const lc = $('.lcols', m); if (lc) lc.onclick = e => {
+    e.stopPropagation(); $$('.tpop').forEach(x => x.remove());
+    const pop = document.createElement('div'); pop.className = 'tpop colpop';
+    pop.innerHTML = `<div class="tgh">Hiển thị cột</div>${allCols().map(c => `<label class="opt"><input type="checkbox" value="${esc(c.t)}"${hidden.includes(c.t) ? '' : ' checked'}> ${c.t}</label>`).join('')}`;
+    document.body.appendChild(pop); const r = lc.getBoundingClientRect(); pop.style.top = (r.bottom + window.scrollY + 4) + 'px'; pop.style.left = Math.max(10, r.right - pop.offsetWidth) + 'px';
+    $$('input', pop).forEach(i => i.onchange = () => { hidden = allCols().map(c => c.t).filter(t => !$$('input:checked', pop).some(x => x.value === t)); try { localStorage.setItem(hideKey, JSON.stringify(hidden)); } catch (er) { /* bỏ qua */ } redraw(); });
+    setTimeout(() => document.addEventListener('click', function h(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('click', h); } }), 0);
+  };
   // sự kiện bộ lọc
   (cfg.filters || []).forEach(f => {
-    const box = $(`.fbox[data-k="${f.k}"]`, side); if (!box) return;
-    const after = () => { if (f.server === false) redraw(); else reload(); };
+    const box = $(`.fsec[data-k="${f.k}"]`, side); if (!box) return;
+    const after = () => { if (f.server || (f.type === 'time' && f.k === 'rk')) reload(); else { shown = 500; redraw(); } };
+    const fl = $('.flink', box); if (fl) fl.onclick = () => f.link.fn();
     if (f.type === 'time') {
-      $$('input[name=f_rk]', box).forEach(i => i.onchange = () => { st.rk = i.value; $('.fcus', box).hidden = st.rk !== 'custom'; if (st.rk !== 'custom') { [st.from, st.to] = range(st.rk); reload(); } });
-      $$('.ffrom,.fto', box).forEach(i => i.onchange = () => { st.from = $('.ffrom', box).value || st.from; st.to = $('.fto', box).value || st.to; if (st.from > st.to) [st.from, st.to] = [st.to, st.from]; reload(); });
+      const t = tsOf(st, f.k), cus = $('.fcus', box);
+      const setLabel = () => { $('.tpick', box).firstChild.textContent = TIME_LABEL[t.rk === 'custom' ? 'all' : t.rk] || 'Toàn thời gian'; $('.tcus', box).firstChild.textContent = t.rk === 'custom' ? `${t.from.split('-').reverse().join('/')} – ${t.to.split('-').reverse().join('/')}` : 'Tùy chỉnh'; };
+      $('.tpick', box).onclick = e => { e.stopPropagation(); timePopover(e.currentTarget, t.rk, k => { t.rk = k; [t.from, t.to] = range(k); $$('input[type=radio]', box)[0].checked = true; cus.hidden = true; setLabel(); after(); }); };
+      $('.tcus', box).onclick = () => { $$('input[type=radio]', box)[1].checked = true; cus.hidden = false; };
+      $$('input[type=radio]', box).forEach(i => i.onchange = () => { if (i.value === 'c') cus.hidden = false; else { cus.hidden = true; if (t.rk === 'custom') { t.rk = 'all'; [t.from, t.to] = range('all'); setLabel(); after(); } } });
+      $$('.ffrom,.fto', box).forEach(i => i.onchange = () => { t.rk = 'custom'; t.custom = 1; t.from = $('.ffrom', box).value || t.from; t.to = $('.fto', box).value || t.to; if (t.from > t.to) [t.from, t.to] = [t.to, t.from]; setLabel(); after(); });
     } else if (f.type === 'radio') $$('input', box).forEach(i => i.onchange = () => { st[f.k] = i.value; after(); });
     else if (f.type === 'checks') $$('input', box).forEach(i => i.onchange = () => { st[f.k] = $$('input:checked', box).map(x => x.value); after(); });
+    else if (f.type === 'pills') $$('.pill', box).forEach(b => b.onclick = () => { st[f.k] = b.dataset.v; $$('.pill', box).forEach(x => x.classList.toggle('on', x === b)); after(); });
     else if (f.type === 'select') $('select', box).onchange = e => { st[f.k] = e.target.value; after(); };
+    else if (f.type === 'tags') {
+      const redo = () => { box.outerHTML = fboxHtml(f, st); listPageRebind(); };
+      const listPageRebind = () => { const nb = $(`.fsec[data-k="${f.k}"]`, side); $$('[data-x]', nb).forEach(x => x.onclick = () => { st[f.k] = st[f.k].filter(o => String(o) !== x.dataset.x); redo2(nb); }); $('.tagadd', nb).onchange = e => { if (!e.target.value) return; st[f.k] = [...(st[f.k] || []), f.options.find(o => String(o[0]) === e.target.value)[0]]; redo2(nb); }; };
+      const redo2 = nb => { nb.outerHTML = fboxHtml(f, st); listPageRebind(); after(); };
+      void redo; listPageRebind();
+    } else if (f.type === 'range') {
+      moneyInputs(box);
+      const upd = () => { const a = $('.rmin', box).value.trim(), b = $('.rmax', box).value.trim(); st[f.k] = { min: a === '' ? null : parseMoney(a), max: b === '' ? null : parseMoney(b) }; after(); };
+      $$('input', box).forEach(i => i.onchange = upd);
+    } else if (f.type === 'text') { const i = $('.ftext', box); i.oninput = () => { st[f.k] = i.value; after(); }; }
   });
   if (cfg.bind) cfg.bind(m, api);
   reload();
   return api;
+}
+// Nút có menu xổ xuống (vd "+ Tạo mới ▾")
+export function dropBtn(btn, items) {
+  btn.onclick = e => {
+    e.stopPropagation(); $$('.tpop').forEach(x => x.remove());
+    const pop = document.createElement('div'); pop.className = 'tpop menupop';
+    pop.innerHTML = items.map(([l], i) => `<button type="button" data-i="${i}">${l}</button>`).join('');
+    document.body.appendChild(pop); const r = btn.getBoundingClientRect(); pop.style.top = (r.bottom + window.scrollY + 4) + 'px'; pop.style.left = Math.max(10, Math.min(r.left, window.innerWidth - pop.offsetWidth - 10)) + 'px';
+    $$('button', pop).forEach(b => b.onclick = () => { pop.remove(); items[+b.dataset.i][1](); });
+    setTimeout(() => document.addEventListener('click', function h(ev) { if (!pop.contains(ev.target)) { pop.remove(); document.removeEventListener('click', h); } }), 0);
+  };
 }
 
 // Khung chi tiết trong dòng mở rộng: tab + nút thao tác
@@ -412,3 +498,13 @@ export const kvGrid = pairs => `<div class="kvg">${pairs.filter(Boolean).map(([k
 export const DST = { cho_lay: ['Chờ lấy hàng', 'amber'], dang_giao: ['Đang giao', 'blue'], thanh_cong: ['Giao thành công', 'green'], chuyen_hoan: ['Chuyển hoàn', 'red'], da_huy: ['Đã hủy', 'red'] };
 export const OST = { tam: ['Phiếu tạm', ''], xac_nhan: ['Đã xác nhận', 'blue'], hoan_thanh: ['Hoàn thành', 'green'], huy: ['Đã hủy', 'red'] };
 export const TIME_FILTER = { k: 'rk', t: 'Thời gian', type: 'time' };
+export const imgUrl = path => path ? (path.startsWith('http') ? path : SUPABASE_URL + '/storage/v1/object/public/bh-images/' + path) : '';
+export async function uploadImage(file) {
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Ảnh không đọc được')); i.src = URL.createObjectURL(file); });
+  const k = Math.min(1, 700 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/webp', .85));
+  const path = 'p/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.webp';
+  const { error } = await sb.storage.from('bh-images').upload(path, blob, { contentType: 'image/webp', upsert: false });
+  if (error) throw new Error('Không tải được ảnh: ' + error.message);
+  return path;
+}

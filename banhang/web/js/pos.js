@@ -1,8 +1,8 @@
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl } from './core.js';
 
 const KEY = 'tnbh-pos-v2';
-let P = load(), PB = [], PBI = [], SHIP = [];
+let P = load(), PB = [], PBI = [], SHIP = [], PU = [];
 function load() {
   try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && v.tabs && v.tabs.length) return v; } catch (e) { /* trống */ }
   return { tabs: [newTab('hd')], cur: 0, n: { hd: 1, dh: 0 }, print: true, cat: '' };
@@ -32,7 +32,7 @@ export function loadToPOS({ order, items, asOrder }) {
     t.deposit = asOrder ? 0 : order.deposit; t.name = (asOrder ? 'Sửa ' : 'Hóa đơn từ ') + order.code;
     if (asOrder) t.depositOld = order.deposit;
     if (order.delivery) { t.mode = 'giao'; t.delivery = { ...t.delivery, ...order.delivery }; }
-    t.items = (items || []).map(i => ({ product_id: i.product_id, name: i.name, code: i.code, unit: i.unit, price: i.price, discount: i.discount, qty: +i.qty }));
+    t.items = (items || []).map(i => ({ product_id: i.product_id, name: i.name, code: i.code, unit: i.unit, unit_id: i.unit_id || null, rate: +(i.rate || 1), price: i.price, discount: i.discount, qty: +i.qty }));
   }
   P.tabs.push(t); P.cur = P.tabs.length - 1; save();
 }
@@ -41,7 +41,7 @@ let root, keyHandler, clockT;
 export async function renderPOS(main) {
   root = main; P = load();
   await ensure('p', 'c');
-  [PB, PBI, SHIP] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok)]).catch(() => [[], [], []]);
+  [PB, PBI, SHIP, PU] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok), sb.from('bh_product_units').select('*').order('rate').then(ok)]).catch(() => [[], [], [], []]);
   main.innerHTML = `<div class="pos" id="pos">
     <header class="ptop">
       <div class="srch psrch">${icon('search')}<input id="psq" placeholder="Tìm hàng hóa (F3)" autocomplete="off" enterkeyhint="search"><button class="sbtn" id="pscan" title="Quét mã vạch">${icon('scan')}</button></div>
@@ -55,11 +55,11 @@ export async function renderPOS(main) {
   </div>`;
   const q = $('#psq');
   picker(q, {
-    list: () => S.products.filter(p => p.active), text: p => p.name, keys: p => p.code + ' ' + p.barcode,
-    html: p => `<div class="pirow"><span>${esc(p.name)}</span><b>${money(priceFor(p, T()))}</b></div>`,
+    list: () => S.products.filter(p => p.active && p.sell_direct !== false), text: p => p.name, keys: p => p.code + ' ' + p.barcode + ' ' + PU.filter(u => u.product_id === p.id).map(u => u.barcode).join(' '),
+    html: p => `<div class="pirow">${p.image ? `<img class="pith" src="${imgUrl(p.image)}" alt="">` : ''}<span class="grow">${esc(p.name)}</span><b>${money(priceFor(p, T()))}</b></div>`,
     sub: p => `${esc(p.code)}${p.barcode ? ' · ' + esc(p.barcode) : ''} · Tồn: ${p.track_stock ? qtyF(p.stock) : '—'}`,
     openOnFocus: false, max: 40,
-    onEnter: v => { const p = byCode(v); if (p) { add(p); q.value = ''; return true; } return false; },
+    onEnter: v => { const u = PU.find(x => x.barcode && x.barcode === v.trim()); if (u) { const p = S.products.find(x => x.id === u.product_id); if (p) { add(p, 1, u); q.value = ''; return true; } } const p = byCode(v); if (p) { add(p); q.value = ''; return true; } return false; },
     onPick: p => { add(p); q.value = ''; q.focus(); }
   });
   $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = byCode(c); if (p) add(p); else toast('Không có hàng mã ' + c, true); };
@@ -86,10 +86,10 @@ export async function renderPOS(main) {
 }
 const byCode = v => { const n = String(v || '').trim().toUpperCase(); if (!n) return null; return S.products.find(p => p.active && (p.barcode && p.barcode.toUpperCase() === n || p.code === n)); };
 
-function add(p, n = 1) {
-  const t = T(), price = priceFor(p, t);
-  const it = t.items.find(i => i.product_id === p.id && !i.discount && i.price === price);
-  if (it) it.qty = +(it.qty + n).toFixed(3); else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: p.unit, price, discount: 0, qty: n });
+function add(p, n = 1, u = null) {
+  const t = T(), price = u ? u.price : priceFor(p, t);
+  const it = t.items.find(i => i.product_id === p.id && !i.discount && i.price === price && (i.unit_id || null) === (u ? u.id : null));
+  if (it) it.qty = +(it.qty + n).toFixed(3); else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: u ? u.unit : p.unit, unit_id: u ? u.id : null, rate: u ? +u.rate : 1, price, discount: 0, qty: n });
   if (p.track_stock && p.stock - (it ? it.qty : n) < 0 && S.shop.allowNegative === false && t.type === 'hd') toast(`"${p.name}" chỉ còn ${qtyF(p.stock)}`, true);
   save(); drawCart(); drawRight(); drawTabs();
   const rows = $$('#cart .cl'), el = rows[it ? t.items.indexOf(it) : rows.length - 1]; if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest' }); }
@@ -122,9 +122,9 @@ function drawCart() {
   else {
     el.innerHTML = `<div class="clh"><span>#</span><span>Mã hàng · Tên hàng</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span><span></span></div>` + t.items.map((i, k) => {
       const p = S.products.find(x => x.id === i.product_id) || {};
-      const low = p.track_stock && p.stock < i.qty && t.type === 'hd';
+      const low = p.track_stock && p.kind === 'hang' && p.stock < i.qty * (i.rate || 1) && t.type === 'hd';
       return `<div class="cl" data-k="${k}"><span class="ci mute">${k + 1}</span>
-        <div class="cn"><span class="mute small">${esc(i.code)}</span> <b>${esc(i.name)}</b>${i.unit ? ` <span class="mute small">(${esc(i.unit)})</span>` : ''}${low ? ` <span class="red small">· tồn ${qtyF(p.stock)}</span>` : ''}</div>
+        <div class="cn"><span class="mute small">${esc(i.code)}</span> <b>${esc(i.name)}</b>${PU.some(u => u.product_id === i.product_id) ? ` <select class="cu">${[[null, p.unit || 'Đơn vị cơ bản', 1], ...PU.filter(u => u.product_id === i.product_id).map(u => [u.id, u.unit, u.rate])].map(([id, n]) => `<option value="${id ?? ''}"${(i.unit_id || null) === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : i.unit ? ` <span class="mute small">(${esc(i.unit)})</span>` : ''}${low ? ` <span class="red small">· tồn ${qtyF(p.stock)}</span>` : ''}</div>
         <div class="cq"><button class="qb" data-d="-1" aria-label="Bớt">−</button><input class="qi" value="${qtyF(i.qty)}" inputmode="decimal" aria-label="Số lượng"><button class="qb" data-d="1" aria-label="Thêm">+</button></div>
         <div class="cp">${edit ? `<button class="lnk cpe">${money(i.price - (i.discount || 0))}</button>` : money(i.price - (i.discount || 0))}${i.discount ? `<div class="mute small"><s>${money(i.price)}</s></div>` : ''}</div>
         <div class="ct">${money((i.price - (i.discount || 0)) * i.qty)}</div><button class="cx" aria-label="Xóa">×</button></div>`;
@@ -137,6 +137,7 @@ function drawCart() {
       qi.onkeydown = e => { if (e.key === 'Enter') { qi.blur(); $('#psq').focus(); } };
       $('.cx', row).onclick = () => { t.items.splice(k, 1); redraw(); };
       const pe = $('.cpe', row); if (pe) pe.onclick = () => editLine(it);
+      const cu = $('.cu', row); if (cu) cu.onchange = () => { const u = PU.find(x => String(x.id) === cu.value); const p = S.products.find(x => x.id === it.product_id) || {}; it.unit_id = u ? u.id : null; it.unit = u ? u.unit : p.unit; it.rate = u ? +u.rate : 1; it.price = u ? u.price : priceFor(p, t); it.discount = 0; redraw(); };
     });
   }
   const gl = $('#pgridL'); gl.innerHTML = ''; if (t.mode === 'thuong' && isPhone()) drawGrid(gl);
@@ -152,7 +153,7 @@ function drawGrid(box) {
   const t = T();
   const cats = S.cats.filter(c => S.products.some(p => p.active && p.category_id === c.id));
   box.innerHTML = `<div class="pgw"><div class="chips pcats">${[['', 'Tất cả'], ...cats.map(c => [String(c.id), c.name])].map(([k, l]) => `<button class="chip${String(P.cat || '') === k ? ' on' : ''}" data-c="${k}">${esc(l)}</button>`).join('')}</div>
-    <div class="pgrid">${S.products.filter(p => p.active && (!P.cat || String(p.category_id) === P.cat)).slice(0, 200).map(p => `<button class="pc" data-id="${p.id}"><span class="pcn">${esc(p.name)}</span><span class="pcp">${money(priceFor(p, t))}</span>${p.track_stock ? `<span class="pcs${p.stock <= 0 ? ' red' : ''}">Tồn: ${qtyF(p.stock)}</span>` : ''}</button>`).join('') || '<p class="mute">Chưa có hàng hóa.</p>'}</div></div>`;
+    <div class="pgrid">${S.products.filter(p => p.active && p.sell_direct !== false && (!P.cat || String(p.category_id) === P.cat)).slice(0, 200).map(p => `<button class="pc" data-id="${p.id}">${p.image ? `<img class="pcimg" src="${imgUrl(p.image)}" alt="" loading="lazy">` : ''}<span class="pcn">${esc(p.name)}</span><span class="pcp">${money(priceFor(p, t))}</span>${p.track_stock && p.kind === 'hang' ? `<span class="pcs${p.stock <= 0 ? ' red' : ''}">Tồn: ${qtyF(p.stock)}</span>` : ''}</button>`).join('') || '<p class="mute">Chưa có hàng hóa.</p>'}</div></div>`;
   $$('.pcats .chip', box).forEach(b => b.onclick = () => { P.cat = b.dataset.c; save(); drawGrid(box); });
   $$('.pc', box).forEach(b => b.onclick = () => { add(S.products.find(p => p.id === +b.dataset.id)); if (matchMedia('(pointer:fine)').matches) $('#psq').focus(); });
 }
@@ -240,7 +241,7 @@ function bindRight(el, t, c, rerender) {
 }
 function setPricebook(t, id) {
   t.pricebook = id;
-  t.items.forEach(i => { if (i.discount) return; const p = S.products.find(x => x.id === i.product_id); if (p) i.price = priceFor(p, t); });
+  t.items.forEach(i => { if (i.discount || i.unit_id) return; const p = S.products.find(x => x.id === i.product_id); if (p) i.price = priceFor(p, t); });
 }
 function quickCustomer(name, redraw) {
   const isPh = /^[\d\s+.]{8,}$/.test(name);
@@ -261,13 +262,13 @@ async function pay() {
   if (!dh && !giao && c.paid < c.need && !t.customer) { toast('Khách lẻ phải trả đủ. Chọn khách hàng để ghi nợ.', true); return; }
   if (giao && !t.delivery.address && !t.customer) { toast('Nhập địa chỉ giao hàng', true); return; }
   const btn = document.querySelector('.modal #ppay') || $('#ppay'); paying = true; busy(btn, true);
-  const items = t.items.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: i.discount || 0 }));
+  const items = t.items.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: i.discount || 0, unit_id: i.unit_id || null }));
   const delivery = giao ? { ...t.delivery } : null;
   try {
     let r;
     if (dh) r = await rpc('bh_order_save', { p: { id: t.order_id, items, customer_id: t.customer, discount: c.disc, deposit: c.paid, method: t.method, note: t.note || '', delivery, pricebook_id: t.pricebook } });
     else r = await rpc('bh_checkout', { p: { items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery } });
-    if (!dh) t.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p && p.track_stock) p.stock = +(p.stock - i.qty).toFixed(3); });
+    if (!dh) t.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p && p.track_stock) p.stock = +(p.stock - i.qty * (i.rate || 1)).toFixed(3); });
     if (P.print) {
       if (dh) printHtml(orderHtml(t, c, r.code), { size: S.shop.paper || '80mm' });
       else {
