@@ -1,5 +1,5 @@
 // Báo cáo (bộ lọc bên trái kiểu KiotViet) + Thiết lập cửa hàng, tài khoản
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage } from './core.js';
 
 const RV = { kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
 const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho']];
@@ -117,7 +117,7 @@ const otherCost = R => (R.cashCat || []).filter(x => x.kind === 'chi' && !['Chi 
 const CV = { tab: 'shop' };
 export async function pageSettings(m) {
   const want = sessionStorage.getItem('tnbh-set-tab'); if (want) { CV.tab = want; sessionStorage.removeItem('tnbh-set-tab'); }
-  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
+  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
   if (!tabs.find(t => t[0] === CV.tab)) CV.tab = 'me';
   m.innerHTML = `<div class="page"><div class="phead"><h1>Thiết lập</h1></div><div class="tabs">${tabs.map(([k, l]) => `<button class="tab${CV.tab === k ? ' on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="sbody"></div></div>`;
   $$('.tab', m).forEach(b => b.onclick = () => { CV.tab = b.dataset.t; pageSettings(m); });
@@ -132,17 +132,26 @@ export async function pageSettings(m) {
       <label class="f"><span>Chế độ bán mặc định</span><select name="mode">${[['nhanh', 'Bán nhanh'], ['thuong', 'Bán thường'], ['giao', 'Bán giao hàng']].map(([k, l]) => `<option value="${k}"${(sh.posMode || 'nhanh') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="span2 mfoot"><button class="btn pri" id="shs">Lưu</button></div></form>`;
     $('#shf').onsubmit = e => { e.preventDefault(); const f = e.target; saveShop({ name: f.elements.name.value.trim(), address: f.elements.address.value.trim(), phone: f.elements.phone.value.trim(), allowNegative: f.elements.neg.checked, posMode: f.elements.mode.value }, $('#shs')); };
+  } else if (CV.tab === 'sur') {
+    const { surchargeSettings } = await import('./promo.js'); await surchargeSettings(b);
   } else if (CV.tab === 'print') {
     b.innerHTML = `<form class="card fgrid" id="prf"><h2 class="span2">Mẫu in hóa đơn</h2>
       <label class="f"><span>Khổ giấy in</span><select name="paper">${[['80mm', 'Máy in nhiệt K80'], ['58mm', 'Máy in nhiệt K58'], ['A5', 'Khổ A5'], ['A4', 'Khổ A4']].map(([k, l]) => `<option value="${k}"${(sh.paper || '80mm') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Lời chào cuối hóa đơn</span><input name="footer" value="${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}"></label>
+      <label class="f span2"><span>Dòng thông tin thêm đầu hóa đơn (vd: website, fanpage)</span><input name="header" value="${esc(sh.header || '')}"></label>
+      <div class="span2 chks"><label class="chk"><input type="checkbox" name="logo" ${sh.printLogo !== false ? 'checked' : ''}> In logo cửa hàng</label><label class="chk"><input type="checkbox" name="staff" ${sh.printStaff !== false ? 'checked' : ''}> In tên thu ngân</label><label class="chk"><input type="checkbox" name="qr" ${sh.printQr !== false ? 'checked' : ''}> In mã QR chuyển khoản</label></div>
+      <div class="f span2"><span>Logo cửa hàng</span><div class="row"><label class="imgup sm">${sh.logo ? `<img src="${imgUrl(sh.logo)}" alt="">` : `<span>${icon('image')}</span>`}<input type="file" accept="image/*" id="lgf" hidden></label><span class="mute small">Ảnh vuông, nền trắng là đẹp nhất.</span></div></div>
+      <div class="span2"><button type="button" class="btn ol" id="prv">${icon('print')} In thử</button></div>
       <h2 class="span2">Tài khoản ngân hàng (mã QR chuyển khoản)</h2>
       <label class="f"><span>Ngân hàng</span><select name="bin"><option value="">— Chọn ngân hàng —</option>${BANKS.map(([c, n]) => `<option value="${c}"${bk.bin === c ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f"><span>Số tài khoản</span><input name="acc" value="${esc(bk.acc || '')}" inputmode="numeric"></label>
       <label class="f span2"><span>Tên chủ tài khoản</span><input name="accname" value="${esc(bk.name || '')}" placeholder="VIET HOA KHONG DAU"></label>
       <p class="mute small span2">Khi khách chọn Chuyển khoản, màn hình bán hàng và hóa đơn in có mã QR đúng số tiền.</p>
       <div class="span2 mfoot"><button class="btn pri" id="prs">Lưu</button></div></form>`;
-    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), footer: g('footer'), bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
+    let logo = sh.logo || '';
+    $('#lgf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { logo = await uploadImage(f); $('.imgup.sm').innerHTML = `<img src="${imgUrl(logo)}" alt="">`; } catch (er) { fail(er); } };
+    $('#prv').onclick = () => printHtml(receiptHtml({ code: 'HD000000', created_at: new Date().toISOString(), staff: S.me.username, customer_name: 'Khách lẻ', subtotal: 60000, discount: 0, total: 60000, paid: 60000, method: 'tien_mat', cod: 0, ship_fee: 0 }, [{ name: 'Hàng mẫu', qty: 2, price: 30000, discount: 0 }]), { size: $('[name=paper]').value });
+    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
   } else {
     b.innerHTML = `<div class="card">${`<div class="kvg"><div><span>Họ tên</span><b>${esc(S.me.name)}</b></div><div><span>Tên đăng nhập</span><b>${esc(S.me.username)}</b></div><div><span>Vai trò</span><b>${ROLES[S.me.role]}</b></div></div>`}</div>
       <form class="card" id="pwf"><h2>Đổi mật khẩu</h2><label class="f"><span>Mật khẩu hiện tại</span><input type="password" name="o" required autocomplete="current-password"></label>

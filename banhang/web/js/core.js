@@ -52,6 +52,7 @@ export function can(k) {
   return v === undefined ? !!(PERMS.find(p => p[0] === k) || [])[2] : v === true;
 }
 export const METHODS = { tien_mat: 'Tiền mặt', chuyen_khoan: 'Chuyển khoản', the: 'Thẻ', vi: 'Ví điện tử' };
+export const methodName = k => k === 'nhieu' ? 'Nhiều phương thức' : METHODS[k] || '';
 export const FUNDS = { tien_mat: ['tien_mat'], ngan_hang: ['chuyen_khoan', 'the'], vi: ['vi'] };
 export const nameOf = u => (S.staff.find(s => s.username === u) || {}).name || u || '';
 
@@ -233,25 +234,28 @@ export function qrUrl(amount, info) {
 export function receiptHtml(inv, items) {
   const sh = S.shop;
   const remain = inv.total - inv.paid;
-  const qr = !inv.delivery && (inv.method === 'chuyen_khoan' || remain > 0) ? qrUrl(remain > 0 ? remain : inv.total, inv.code) : '';
-  return `<h1>${esc(sh.name || 'Cửa hàng')}</h1>
-  ${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}
+  const qr = sh.printQr !== false && !inv.delivery && (inv.method === 'chuyen_khoan' || remain > 0) ? qrUrl(remain > 0 ? remain : inv.total, inv.code) : '';
+  return `${sh.logo && sh.printLogo !== false ? `<img src="${imgUrl(sh.logo)}" alt="" style="max-width:90px;max-height:60px">` : ''}<h1>${esc(sh.name || 'Cửa hàng')}</h1>
+  ${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}${sh.header ? `<div class="c s">${esc(sh.header)}</div>` : ''}
   <div class="line"></div><div class="c b big">HÓA ĐƠN BÁN HÀNG</div>
   <div class="c s">Số: ${esc(inv.code)} – ${dt(inv.created_at)}</div>
   <div class="s">Khách: ${esc(inv.customer_name)}${inv.customer_phone ? ' – ' + esc(inv.customer_phone) : ''}</div>
-  <div class="s">Thu ngân: ${esc(nameOf(inv.staff))}</div>
+  ${sh.printStaff !== false ? `<div class="s">Thu ngân: ${esc(nameOf(inv.staff))}</div>` : ''}
   <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>
-  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
+  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
   </tbody></table><div class="line"></div>
   <table><tr><td>Tổng tiền hàng</td><td class="r">${money(inv.subtotal)}</td></tr>
-  ${inv.discount ? `<tr><td>Giảm giá</td><td class="r">-${money(inv.discount)}</td></tr>` : ''}
+  ${inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0) > 0 ? `<tr><td>Giảm giá</td><td class="r">-${money(inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0))}</td></tr>` : ''}
+  ${inv.promo_discount ? `<tr><td>Khuyến mại</td><td class="r">-${money(inv.promo_discount)}</td></tr>` : ''}${inv.voucher_discount ? `<tr><td>Voucher ${esc(inv.voucher_code)}</td><td class="r">-${money(inv.voucher_discount)}</td></tr>` : ''}
+  ${inv.points_discount ? `<tr><td>Đổi ${qtyF(inv.points_used)} điểm</td><td class="r">-${money(inv.points_discount)}</td></tr>` : ''}${(inv.surcharges || []).map(x => `<tr><td>${esc(x.name)}</td><td class="r">${money(x.amount)}</td></tr>`).join('')}
   <tr class="b big"><td>Khách cần trả</td><td class="r">${money(inv.total)}</td></tr>
-  <tr><td>Khách thanh toán (${METHODS[inv.method] || ''})</td><td class="r">${money(inv.given ?? inv.paid)}</td></tr>
+  ${(inv.payments || []).length > 1 ? inv.payments.map(x => `<tr><td>${METHODS[x.method] || x.method}</td><td class="r">${money(x.amount)}</td></tr>`).join('') : `<tr><td>Khách thanh toán (${METHODS[inv.method] || ''})</td><td class="r">${money(inv.given ?? inv.paid)}</td></tr>`}
   ${inv.given > inv.total ? `<tr><td>Tiền thừa</td><td class="r">${money(inv.given - inv.total)}</td></tr>` : ''}
   ${inv.ship_fee ? `<tr><td>Phí giao hàng</td><td class="r">${money(inv.ship_fee)}</td></tr>` : ''}
   ${inv.cod && !inv.cod_collected ? `<tr class="b"><td>Thu hộ (COD)</td><td class="r">${money(inv.cod)}</td></tr>` : remain > 0 ? `<tr class="b"><td>Còn nợ</td><td class="r">${money(remain)}</td></tr>` : ''}</table>
   ${inv.delivery ? `<div class="line"></div><div class="s"><b>Giao đến:</b> ${esc([inv.delivery.receiver, inv.delivery.phone].filter(Boolean).join(' – '))}<br>${esc(inv.delivery.address || '')}${inv.delivery.note ? '<br>Ghi chú: ' + esc(inv.delivery.note) : ''}</div>` : ''}
   ${qr ? `<img src="${qr}" alt=""><div class="c s">Quét mã để chuyển khoản</div>` : ''}
+  ${inv.points_earned ? `<div class="s">Điểm tích lũy lần này: +${qtyF(inv.points_earned)}</div>` : ''}
   <div class="line"></div><div class="c s">${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}</div>`;
 }
 

@@ -7,6 +7,7 @@ import { pageInvoices, pageReturns, pageOrders, pageDeliveries, pagePurchases, p
 import { pagePartners, pageShippers, pageCustomerGroups, pageCare } from './partners.js';
 import { pageStaff, pageShifts, pageTimesheet, pagePayroll, clockBox, pageSchedule, pageCommission, pageStaffSettings } from './staff.js';
 import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } from './online.js';
+import { pagePromotions, pageVouchers, pageLoyalty, pagePurchaseOrders, pageAudit } from './promo.js';
 import { pageReport, pageSettings } from './report.js';
 
 const app = $('#app'), boot = $('#boot');
@@ -15,9 +16,9 @@ const yes = () => true;
 const MENU = [
   ['tongquan', 'Tổng quan', yes],
   ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['nhomhang', 'Nhóm hàng', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
-  ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]]]],
+  ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]]]],
   ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Giao hàng', [['vandon', 'Vận đơn', yes], ['quanlygiaohang', 'Quản lý giao hàng', yes], ['doitacgiaohang', 'Đối tác giao hàng', yes]]]]],
-  ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
+  ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Ưu đãi', [['khuyenmai', 'Khuyến mại', isAdmin], ['voucher', 'Voucher', isAdmin], ['tichdiem', 'Tích điểm', isAdmin]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
   ['nhanvienm', 'Nhân viên', yes, [['', [['nhanvien', 'Danh sách nhân viên', isAdmin], ['lichlamviec', 'Lịch làm việc', yes], ['chamcong', 'Bảng chấm công', yes], ['bangluong', 'Bảng lương', isAdmin], ['hoahong', 'Bảng hoa hồng', isAdmin], ['thietlapnv', 'Thiết lập nhân viên', isAdmin]]]]],
   ['soquy', 'Sổ quỹ', () => can('quy')],
   ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')]]]]],
@@ -31,6 +32,7 @@ const PAGES = {
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
   soquy: m => pageCash(m), baocao: async (m, q) => { await ensure('p'); return pageReport(m, q); }, caidat: m => pageSettings(m),
+  khuyenmai: m => pagePromotions(m), voucher: m => pageVouchers(m), tichdiem: m => pageLoyalty(m), dathangnhap: (m, q) => pagePurchaseOrders(m, q), lichsu: m => pageAudit(m),
   banonline: m => pageOnline(m), website: m => pageWebsite(m), thue: m => pageTax(m), hoadondientu: m => pageEinvoice(m)
 };
 const subs = x => (x[3] || []).flatMap(c => c[1]);
@@ -83,7 +85,7 @@ function shell() {
       <div class="tright"><button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
       <button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
       <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
-        <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a><a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
+        <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a>${isAdmin() ? `<a href="#/lichsu">${icon('clock')} Lịch sử thao tác</a>` : ''}<a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
     <nav class="menu"><div class="mwrap">${menu.map(([k, l, , cols]) => cols.length ? `<div class="mi has" data-k="${k}"><button class="ml">${l}</button><div class="mdrop${cols.length > 1 ? ' mega' : ''}">${cols.map(([h, it]) => `<div class="mcol">${h ? `<div class="mch">${h}</div>` : ''}${it.map(([sk, sl]) => `<a href="#/${sk}" data-sk="${sk}">${sl}</a>`).join('')}</div>`).join('')}</div></div>` : `<div class="mi" data-k="${k}"><a class="ml" href="#/${k}">${l}</a></div>`).join('')}</div>
       ${can('ban') ? `<a class="sell" href="#/banhang">${icon('cart')} Bán hàng</a>` : ''}</nav>
     <main id="main"></main>

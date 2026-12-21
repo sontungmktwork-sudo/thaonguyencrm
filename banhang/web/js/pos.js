@@ -12,14 +12,51 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(P)); } catch
 const T = () => P.tabs[P.cur];
 const nextName = type => { P.n = P.n || { hd: 0, dh: 0 }; P.n[type] = (P.n[type] || 0) + 1; return P.n[type]; };
 const isPhone = () => matchMedia('(max-width:760px)').matches;
+const PV = new WeakMap();   // kết quả xem trước khuyến mại theo từng tab
+const pv = t => PV.get(t) || {};
+const promoLine = (t, k) => { const l = (pv(t).lines || []).find(x => x.i === k); return l && pv(t).sig === sigOf(t) ? +l.discount : 0; };
+const lineDisc = (t, i, k) => Math.max(i.discount || 0, t.use_promo === false ? 0 : promoLine(t, k));
 const calc = t => {
-  const sub = t.items.reduce((s, i) => s + Math.round((i.price - (i.discount || 0)) * i.qty), 0);
+  const v = pv(t).sig === sigOf(t) ? pv(t) : {};
+  const sub = t.items.reduce((s, i, k) => s + Math.round((i.price - lineDisc(t, i, k)) * i.qty), 0);
   const disc = Math.min(sub, t.dPct ? Math.round(sub * (t.discount || 0) / 100) : (t.discount || 0));
+  const promoInv = t.use_promo === false ? 0 : Math.min(Math.round(v.invoice_discount || 0), sub - disc);
+  const vdisc = t.voucher && v.voucher && v.voucher.ok ? Math.min(Math.round(v.voucher.discount), sub - disc - promoInv) : 0;
+  const lc = v.loyalty || {}, pts = t.customer && lc.enabled ? Math.min(t.points_used || 0, v.points || 0) : 0;
+  const pdisc = Math.min(Math.round(pts * (lc.redeem_value || 0)), Math.max(0, sub - disc - promoInv - vdisc));
+  const after = Math.max(0, sub - disc - promoInv - vdisc - pdisc);
+  const surList = (v.surcharges || []).filter(x => (t.surcharges || []).includes(x.id)).map(x => ({ ...x, amount: x.kind === 'pct' ? Math.round(after * x.value / 100) : Math.round(x.value) }));
+  const sur = surList.reduce((s, x) => s + x.amount, 0);
   const ship = t.mode === 'giao' ? (t.delivery.ship_fee || 0) : 0;
-  const total = sub - disc + ship, need = Math.max(0, total - (t.deposit || 0));
-  const paid = t.paid == null ? (t.type === 'dh' || t.mode === 'giao' ? 0 : need) : t.paid;
-  return { sub, disc, ship, total, need, paid, cnt: t.items.reduce((s, i) => s + i.qty, 0) };
+  const total = after + sur + ship, need = Math.max(0, total - (t.deposit || 0));
+  const payTotal = t.payments ? t.payments.reduce((s, x) => s + (x.amount || 0), 0) : null;
+  const paid = payTotal != null ? payTotal : t.paid == null ? (t.type === 'dh' || t.mode === 'giao' ? 0 : need) : t.paid;
+  return { sub, disc, promoInv, vdisc, pts, pdisc, sur, surList, ship, total, need, paid, cnt: t.items.reduce((s, i) => s + i.qty, 0), v };
 };
+const sigOf = t => JSON.stringify([t.items.map(i => [i.product_id, i.qty, i.price, i.unit_id || 0]), t.customer || 0, t.voucher || '']);
+let pvTimer;
+function refreshPromo() {
+  const t = T(), sig = sigOf(t);
+  if (pv(t).sig === sig || pv(t).loading === sig) return;
+  PV.set(t, { ...pv(t), loading: sig });
+  clearTimeout(pvTimer);
+  pvTimer = setTimeout(async () => {
+    try {
+      const r = await rpc('bh_promo_preview', { p: { items: t.items.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price })), customer_id: t.customer, voucher: t.voucher || '' } });
+      if (!t.surInit) { t.surcharges = (r.surcharges || []).filter(x => x.auto).map(x => x.id); t.surInit = 1; }
+      PV.set(t, { ...r, sig });
+      if (T() === t) {
+        drawCart();
+        const ae = document.activeElement, box = $('#posr .paybox');
+        if (box && ae && ae.closest && ae.closest('#posr') && /INPUT|TEXTAREA|SELECT/.test(ae.tagName)) {
+          const id = ae.id, pos = ae.selectionStart; const c = calc(t); box.innerHTML = payHtml(t, c); bindRight(box, t, c);
+          const again = id && $('#' + id); if (again && again !== ae && box.contains(again)) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) { /* bỏ qua */ } }
+          const pb = $('#pbar'); if (pb) pb.querySelector('b').textContent = money(c.total) + ' đ';
+        } else drawRight();
+      }
+    } catch (e) { console.error(e); PV.set(t, { sig }); }
+  }, 250);
+}
 const priceFor = (p, t) => { const x = t.pricebook ? PBI.find(i => i.pricebook_id === t.pricebook && i.product_id === p.id) : null; return x ? x.price : p.price; };
 
 // Đưa phiếu đặt hàng vào màn hình bán hàng (gọi từ trang Đặt hàng)
@@ -126,10 +163,10 @@ function drawCart() {
       return `<div class="cl" data-k="${k}"><span class="ci mute">${k + 1}</span>
         <div class="cn"><span class="mute small">${esc(i.code)}</span> <b>${esc(i.name)}</b>${PU.some(u => u.product_id === i.product_id) ? ` <select class="cu">${[[null, p.unit || 'Đơn vị cơ bản', 1], ...PU.filter(u => u.product_id === i.product_id).map(u => [u.id, u.unit, u.rate])].map(([id, n]) => `<option value="${id ?? ''}"${(i.unit_id || null) === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : i.unit ? ` <span class="mute small">(${esc(i.unit)})</span>` : ''}${low ? ` <span class="red small">· tồn ${qtyF(p.stock)}</span>` : ''}</div>
         <div class="cq"><button class="qb" data-d="-1" aria-label="Bớt">−</button><input class="qi" value="${qtyF(i.qty)}" inputmode="decimal" aria-label="Số lượng"><button class="qb" data-d="1" aria-label="Thêm">+</button></div>
-        <div class="cp">${edit ? `<button class="lnk cpe">${money(i.price - (i.discount || 0))}</button>` : money(i.price - (i.discount || 0))}${i.discount ? `<div class="mute small"><s>${money(i.price)}</s></div>` : ''}</div>
-        <div class="ct">${money((i.price - (i.discount || 0)) * i.qty)}</div><button class="cx" aria-label="Xóa">×</button></div>`;
-    }).join('');
-    $$('.cl', el).forEach(row => {
+        <div class="cp">${edit ? `<button class="lnk cpe">${money(i.price - lineDisc(t, i, k))}</button>` : money(i.price - lineDisc(t, i, k))}${lineDisc(t, i, k) ? `<div class="mute small"><s>${money(i.price)}</s>${promoLine(t, k) > (i.discount || 0) ? ' <span class="bdg green">KM</span>' : ''}</div>` : ''}</div>
+        <div class="ct">${money((i.price - lineDisc(t, i, k)) * i.qty)}</div><button class="cx" aria-label="Xóa">×</button></div>`;
+    }).join('') + (t.use_promo === false || pv(t).sig !== sigOf(t) ? '' : (pv(t).gifts || []).map(g => { const p = S.products.find(x => x.id === g.product_id) || {}; return `<div class="cl gift"><span class="ci">🎁</span><div class="cn"><b>${esc(p.name || '?')}</b> <span class="bdg green">Tặng</span></div><div class="cq center-t">${qtyF(g.qty)}</div><div class="cp mute"><s>${money(p.price || 0)}</s></div><div class="ct">0</div><span></span></div>`; }).join(''));
+    $$('.cl:not(.gift)', el).forEach(row => {
       const k = +row.dataset.k, it = t.items[k], redraw = () => { save(); drawCart(); drawRight(); drawTabs(); };
       $$('.qb', row).forEach(b => b.onclick = () => { it.qty = Math.max(0, +(it.qty + +b.dataset.d).toFixed(3)); if (!it.qty) t.items.splice(k, 1); redraw(); });
       const qi = $('.qi', row); qi.onfocus = () => setTimeout(() => qi.select(), 0);
@@ -172,12 +209,17 @@ function payHtml(t, c) {
   return `<div class="sumrow"><span>Tổng tiền hàng <span class="cnt">${qtyF(c.cnt)}</span></span><b>${money(c.sub)}</b></div>
     ${edit ? `<div class="sumrow"><span>Giảm giá</span><span class="dbox"><input class="money" id="pdis" value="${t.discount ? (t.dPct ? t.discount : money(t.discount)) : ''}" placeholder="0"><button class="tg" id="pdt">${t.dPct ? '%' : 'VND'}</button></span></div>` : ''}
     ${c.disc && t.dPct ? `<div class="sumrow mute small"><span></span><span>−${money(c.disc)}</span></div>` : ''}
+    ${(c.v.applied || []).length && t.use_promo !== false ? `<div class="promobox"><div class="sumrow"><span>${icon('gift')} Khuyến mại</span>${c.promoInv ? `<b class="green">−${money(c.promoInv)}</b>` : ''}</div>${c.v.applied.map(a => `<div class="small green">✓ ${esc(a.name)}</div>`).join('')}<button class="lnk small" id="pnopromo">Không áp dụng khuyến mại</button></div>` : t.use_promo === false ? '<button class="lnk small" id="pyespromo">Áp dụng khuyến mại</button>' : ''}
+    <div class="sumrow"><span>Voucher</span><span class="dbox"><input id="pvc" placeholder="Nhập mã" value="${esc(t.voucher || '')}" autocapitalize="characters">${c.vdisc ? `<b class="green">−${money(c.vdisc)}</b>` : ''}</span></div>
+    ${t.voucher && c.v.voucher && !c.v.voucher.ok && c.v.sig === sigOf(t) ? `<div class="small red">${esc(c.v.voucher.msg)}</div>` : ''}
+    ${t.customer && (c.v.loyalty || {}).enabled ? `<div class="sumrow"><span>Đổi điểm <span class="mute small">(có ${qtyF(c.v.points || 0)} điểm)</span></span><span class="dbox"><input id="ppts" inputmode="numeric" value="${t.points_used || ''}" placeholder="0">${c.pdisc ? `<b class="green">−${money(c.pdisc)}</b>` : ''}</span></div>` : ''}
+    ${(c.v.surcharges || []).length ? `<div class="sumrow"><span>Thu khác</span><span class="chips">${c.v.surcharges.map(x => `<button class="chip${(t.surcharges || []).includes(x.id) ? ' on' : ''}" data-sur="${x.id}">${esc(x.name)}</button>`).join('')}</span></div>${c.sur ? `<div class="sumrow mute small"><span></span><span>+${money(c.sur)}</span></div>` : ''}` : ''}
     ${giao ? `<div class="sumrow"><span>Phí giao hàng</span><input class="money" id="pship" value="${money(c.ship)}"></div>` : ''}
     <div class="sumrow big"><span>Khách cần trả</span><b class="pri-t">${money(c.total)}</b></div>
     ${t.deposit ? `<div class="sumrow"><span>Đã cọc (${esc(t.order_code)})</span><b>${money(t.deposit)}</b></div>` : ''}
     ${dh && t.depositOld ? `<div class="sumrow"><span>Đã cọc trước đó</span><b>${money(t.depositOld)}</b></div>` : ''}
-    <div class="sumrow"><span>${dh ? 'Khách cọc thêm' : giao ? 'Khách trả trước' : 'Khách thanh toán'}</span><input class="money paid" id="ppaid" value="${money(c.paid)}"></div>
-    <div class="meth">${Object.entries(METHODS).map(([k, l]) => `<button class="chip${t.method === k ? ' on' : ''}" data-pm="${k}">${l}</button>`).join('')}</div>
+    <div class="sumrow"><span>${dh ? 'Khách cọc thêm' : giao ? 'Khách trả trước' : 'Khách thanh toán'}</span><input class="money paid" id="ppaid" value="${money(c.paid)}"${t.payments ? ' readonly' : ''}></div>
+    ${t.payments ? `<div class="paylist">${t.payments.filter(x => x.amount).map(x => `<div class="sumrow small"><span>${METHODS[x.method]}</span><span>${money(x.amount)}</span></div>`).join('')}<button class="lnk small" id="pmulti">Sửa</button> · <button class="lnk small" id="pmclr">Bỏ</button></div>` : `<div class="meth">${Object.entries(METHODS).map(([k, l]) => `<button class="chip${t.method === k ? ' on' : ''}" data-pm="${k}">${l}</button>`).join('')}${dh ? '' : '<button class="chip" id="pmulti">+ Nhiều phương thức</button>'}</div>`}
     ${!dh && !giao && t.method === 'tien_mat' && sugg.length > 1 ? `<div class="sugg">${sugg.map(v => `<button class="chip" data-v="${v}">${money(v)}</button>`).join('')}</div>` : ''}
     ${t.method !== 'tien_mat' && qrUrl(1, '') && (c.paid || c.need) > 0 ? `<button class="btn wide" id="pqr">${icon('qr')} Hiện mã QR chuyển khoản</button>` : ''}
     ${dh ? `<div class="sumrow mute"><span>Còn lại khi giao</span><b>${money(Math.max(0, c.total - (t.depositOld || 0) - c.paid))}</b></div>`
@@ -193,6 +235,7 @@ function deliveryHtml(t) {
     <input id="dn" class="wide" placeholder="Ghi chú cho người giao" value="${esc(d.note || '')}"></div>`;
 }
 function drawRight() {
+  refreshPromo();
   const t = T(), c = calc(t), el = $('#posr'), dh = t.type === 'dh';
   const head = `<div class="prhead"><div><b>${esc(S.me.name)}</b><div class="mute small" id="pclock">${new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div></div><button class="x pclose" id="prclose" aria-label="Đóng">×</button></div>`;
   const btn = `<button class="btn pri xl" id="ppay"${t.items.length ? '' : ' disabled'}>${dh ? (t.order_id ? 'CẬP NHẬT ĐẶT HÀNG' : 'ĐẶT HÀNG') : 'THANH TOÁN'} <small>F9</small></button>`;
@@ -228,7 +271,14 @@ function bindRight(el, t, c, rerender) {
   const pd = $('#pdis', el);
   if (pd) { if (t.dPct) { pd.classList.remove('money'); pd.inputMode = 'decimal'; } pd.onchange = () => { t.discount = t.dPct ? Math.min(100, parseQty(pd.value)) : parseMoney(pd.value); t.paid = null; save(); redraw(); }; $('#pdt', el).onclick = () => { t.dPct = !t.dPct; t.discount = 0; save(); redraw(); }; }
   const ps = $('#pship', el); if (ps) ps.onchange = () => { t.delivery.ship_fee = parseMoney(ps.value); save(); redraw(); };
-  const pp = $('#ppaid', el); pp.onchange = () => { t.paid = pp.value.trim() === '' ? null : parseMoney(pp.value); save(); redraw(); };
+  const pp = $('#ppaid', el); pp.onchange = () => { if (t.payments) return; t.paid = pp.value.trim() === '' ? null : parseMoney(pp.value); save(); redraw(); };
+  const vc = $('#pvc', el); if (vc) vc.onchange = () => { t.voucher = vc.value.trim().toUpperCase(); save(); refreshPromo(); redraw(); };
+  const pt = $('#ppts', el); if (pt) pt.onchange = () => { t.points_used = Math.max(0, parseInt(pt.value) || 0); t.paid = null; save(); redraw(); };
+  $$('[data-sur]', el).forEach(b => b.onclick = () => { const id = +b.dataset.sur; t.surcharges = (t.surcharges || []).includes(id) ? t.surcharges.filter(x => x !== id) : [...(t.surcharges || []), id]; t.surInit = 1; t.paid = null; save(); redraw(); });
+  const np = $('#pnopromo', el); if (np) np.onclick = () => { t.use_promo = false; save(); drawCart(); redraw(); };
+  const yp = $('#pyespromo', el); if (yp) yp.onclick = () => { t.use_promo = true; save(); drawCart(); redraw(); };
+  const pm = $('#pmulti', el); if (pm) pm.onclick = () => multiPay(t, c, redraw);
+  const pmc = $('#pmclr', el); if (pmc) pmc.onclick = () => { t.payments = null; save(); redraw(); };
   pp.onkeydown = e => { if (e.key === 'Enter') { pp.onchange(); pay(); } };
   $$('[data-pm]', el).forEach(b => b.onclick = () => { t.method = b.dataset.pm; save(); redraw(); });
   $$('.sugg .chip', el).forEach(b => b.onclick = () => { t.paid = +b.dataset.v; save(); redraw(); });
@@ -262,12 +312,13 @@ async function pay() {
   if (!dh && !giao && c.paid < c.need && !t.customer) { toast('Khách lẻ phải trả đủ. Chọn khách hàng để ghi nợ.', true); return; }
   if (giao && !t.delivery.address && !t.customer) { toast('Nhập địa chỉ giao hàng', true); return; }
   const btn = document.querySelector('.modal #ppay') || $('#ppay'); paying = true; busy(btn, true);
-  const items = t.items.map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: i.discount || 0, unit_id: i.unit_id || null }));
+  const items = t.items.map((i, k) => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: dh ? (i.discount || 0) : lineDisc(t, i, k), unit_id: i.unit_id || null }));
   const delivery = giao ? { ...t.delivery } : null;
   try {
     let r;
     if (dh) r = await rpc('bh_order_save', { p: { id: t.order_id, items, customer_id: t.customer, discount: c.disc, deposit: c.paid, method: t.method, note: t.note || '', delivery, pricebook_id: t.pricebook } });
-    else r = await rpc('bh_checkout', { p: { items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery } });
+    else r = await rpc('bh_checkout', { p: { items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery,
+      use_promo: t.use_promo !== false, voucher: t.voucher || '', points_used: c.pts || 0, surcharges: t.surcharges || [], payments: t.payments ? t.payments.filter(x => x.amount > 0) : null } });
     if (!dh) t.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p && p.track_stock) p.stock = +(p.stock - i.qty * (i.rate || 1)).toFixed(3); });
     if (P.print) {
       if (dh) printHtml(orderHtml(t, c, r.code), { size: S.shop.paper || '80mm' });
@@ -277,7 +328,7 @@ async function pay() {
         printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm' });
       }
     }
-    toast(dh ? `Đã lưu phiếu đặt ${r.code}` : `Đã thanh toán ${r.code} – ${money(r.total)} đ${r.cod ? ` (thu hộ ${money(r.cod)})` : ''}`);
+    toast(dh ? `Đã lưu phiếu đặt ${r.code}` : `Đã thanh toán ${r.code} – ${money(r.total)} đ${r.cod ? ` (thu hộ ${money(r.cod)})` : ''}${r.points ? ` · khách được +${r.points} điểm` : ''}`);
     if (document.querySelector('.modal #ppay')) closeModal();
     const type = t.type; P.tabs.splice(P.cur, 1);
     if (!P.tabs.length) P.n = { hd: 0, dh: 0 };
@@ -295,4 +346,13 @@ function orderHtml(t, c, code) {
     <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>${t.items.map(i => `<tr><td colspan="4">${esc(i.name)}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}</tbody></table>
     <div class="line"></div><table><tr><td>Tổng tiền hàng</td><td class="r">${money(c.sub)}</td></tr>${c.disc ? `<tr><td>Giảm giá</td><td class="r">-${money(c.disc)}</td></tr>` : ''}${c.ship ? `<tr><td>Phí giao hàng</td><td class="r">${money(c.ship)}</td></tr>` : ''}<tr class="b big"><td>Tổng cộng</td><td class="r">${money(c.total)}</td></tr><tr><td>Đã cọc</td><td class="r">${money((t.depositOld || 0) + c.paid)}</td></tr></table>
     <div class="line"></div><div class="c s">${esc(sh.footer || 'Cảm ơn quý khách!')}</div>`;
+}
+
+function multiPay(t, c, redraw) {
+  const cur = t.payments || [{ method: t.method || 'tien_mat', amount: c.need }];
+  const sh = openModal(`${modalHead('Thanh toán nhiều phương thức', 'Khách cần trả ' + money(c.need))}${Object.entries(METHODS).map(([k, l]) => `<label class="sumrow"><span>${l}</span><input class="money mp" data-m="${k}" value="${money((cur.find(x => x.method === k) || {}).amount || 0)}"></label>`).join('')}
+    <div class="sumrow big"><span>Tổng khách trả</span><b id="mpt"></b></div><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="mpok">Xong</button></div>`);
+  const upd = () => { const v = $$('.mp', sh).reduce((s, i) => s + parseMoney(i.value), 0); $('#mpt', sh).textContent = money(v) + (v < c.need ? ` (thiếu ${money(c.need - v)})` : v > c.need ? ` (thừa ${money(v - c.need)})` : ''); };
+  $$('.mp', sh).forEach(i => i.addEventListener('input', upd)); upd();
+  $('#mpok', sh).onclick = () => { const arr = $$('.mp', sh).map(i => ({ method: i.dataset.m, amount: parseMoney(i.value) })).filter(x => x.amount > 0); t.payments = arr.length ? arr : null; save(); closeModal(); redraw(); };
 }

@@ -89,12 +89,12 @@ export async function pageProducts(m, qs) {
     ] : [{ t: 'In tem mã', fn: rows => printLabels(rows) }],
     cols: () => [{ t: '', c: 'imgc', r: p => p.image ? `<img class="thumb" src="${imgUrl(p.image)}" alt="" loading="lazy">` : `<span class="thumb ph">${icon('image')}</span>` },
       { t: 'Mã hàng', r: p => esc(p.code) }, { t: 'Tên hàng', r: p => esc(p.name) + (p.kind !== 'hang' ? ` <span class="bdg">${KIND[p.kind]}</span>` : '') },
-      { t: 'Nhóm hàng', hide: 1, r: p => esc(catName(p.category_id)) }, { t: 'Mã vạch', hide: 1, r: p => esc(p.barcode) }, { t: 'Đơn vị tính', hide: 1, r: p => esc(p.unit) }, { t: 'Vị trí', hide: 1, r: p => esc(p.location) },
+      { t: 'Nhóm hàng', hide: 1, r: p => esc(catName(p.category_id)) }, { t: 'Mã vạch', hide: 1, r: p => esc(p.barcode) }, { t: 'Đơn vị tính', hide: 1, r: p => esc(p.unit) }, { t: 'Vị trí', hide: 1, r: p => esc(p.location) }, { t: 'Thuộc tính', hide: 1, r: p => esc(Object.entries(p.attrs || {}).map(([k, v]) => k + ': ' + v).join(', ')) },
       { t: 'Giá bán', n: 1, r: p => money(p.price) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: p => money(p.cost) }] : []),
       { t: 'Tồn kho', n: 1, r: p => p.track_stock && p.kind === 'hang' ? `<span class="${p.stock <= 0 ? 'red' : p.stock <= p.min_stock ? 'amber' : ''}">${qtyF(p.stock)}</span>` : '—' },
       { t: 'Khách đặt', n: 1, r: p => qtyF(reserved[p.id] || 0) }, { t: 'Thời gian tạo', r: p => dt(p.created_at) },
       { t: 'Dự kiến hết hàng', r: p => { const d = daysLeft(p); return p.track_stock && p.kind === 'hang' && p.stock <= 0 && sold[p.id] ? '0 ngày' : d == null ? '---' : d + ' ngày'; } }],
-    foot: l => ['', '', '', '', '', '', '', '', ...(gv ? [''] : []), qtyF(l.filter(p => p.track_stock && p.kind === 'hang').reduce((s, p) => s + +p.stock, 0)), qtyF(l.reduce((s, p) => s + (reserved[p.id] || 0), 0)), '---', '---'],
+    foot: l => ['', '', '', '', '', '', '', '', '', ...(gv ? [''] : []), qtyF(l.filter(p => p.track_stock && p.kind === 'hang').reduce((s, p) => s + +p.stock, 0)), qtyF(l.reduce((s, p) => s + (reserved[p.id] || 0), 0)), '---', '---'],
     emptyTitle: 'Chưa có hàng hóa', empty: S.products.length ? 'Không tìm thấy hàng hóa phù hợp.' : 'Bấm “+ Tạo mới” hoặc “Import file” để thêm hàng hóa.',
     detail: (p, box) => productDetail(p, box, after),
     bind: root => {
@@ -112,6 +112,7 @@ async function productDetail(p, box, after) {
     tabs: [
       ['info', 'Thông tin', el => { el.innerHTML = `<div class="pinfo">${p.image ? `<img class="pimg" src="${imgUrl(p.image)}" alt="">` : `<div class="pimg ph">${icon('image')}</div>`}<div class="grow">${kvGrid([['Mã hàng', esc(p.code)], ['Mã vạch', esc(p.barcode || '—')], ['Loại hàng', KIND[p.kind]], ['Nhóm hàng', esc(catName(p.category_id) || '—')], ['Đơn vị tính', esc(p.unit || '—')], ['Vị trí', esc(p.location || '—')], ['Giá bán', money(p.price)], gv && ['Giá vốn', money(p.kind === 'combo' ? combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0) : p.cost)], ['Tồn kho', p.track_stock && p.kind === 'hang' ? qtyF(p.stock) : 'Không theo dõi'], ['Định mức tồn ít nhất', qtyF(p.min_stock)], ['Bán trực tiếp', p.sell_direct ? 'Có' : 'Không'], ['Bán online', p.online ? 'Có' : 'Không'], ['Trạng thái', p.active ? 'Đang kinh doanh' : 'Ngừng kinh doanh'], ['Người tạo', esc(nameOf(p.created_by) || '—')], p.note && ['Mô tả', esc(p.note)]])}
         ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
+        ${p.family ? `<h3>Hàng cùng loại</h3>${table(S.products.filter(x => x.family === p.family), [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên', k: 'name' }, { t: 'Giá bán', n: 1, r: x => money(x.price) }, { t: 'Tồn kho', n: 1, r: x => qtyF(x.stock) }]).html}` : ''}
         ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
       ...(p.kind === 'hang' ? [['moves', 'Thẻ kho', async el => {
         const mv = ok(await sb.from('bh_moves').select('*').eq('product_id', p.id).order('created_at', { ascending: false }).limit(300));
@@ -149,7 +150,7 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
   let image = p.image || '';
   const title = (isNew ? 'Thêm ' : 'Sửa ') + KIND[kind].toLowerCase();
   const sh = openModal(`${modalHead(title, isNew ? '' : esc(p.code))}
-    <div class="tabs sm"><button class="tab on" data-t="info">Thông tin</button>${kind === 'combo' ? '<button class="tab" data-t="combo">Thành phần</button>' : ''}${kind === 'hang' ? '<button class="tab" data-t="units">Đơn vị tính</button>' : ''}<button class="tab" data-t="desc">Mô tả</button></div>
+    <div class="tabs sm"><button class="tab on" data-t="info">Thông tin</button>${kind === 'combo' ? '<button class="tab" data-t="combo">Thành phần</button>' : ''}${kind === 'hang' ? '<button class="tab" data-t="units">Đơn vị tính</button>' : ''}${kind === 'hang' && isNew ? '<button class="tab" data-t="attrs">Thuộc tính</button>' : ''}<button class="tab" data-t="desc">Mô tả</button></div>
     <form id="pform"><div class="fpane" data-t="info"><div class="pform">
       <label class="imgup">${image ? `<img src="${imgUrl(image)}" alt="">` : `<span>${icon('image')}<small>Thêm ảnh</small></span>`}<input type="file" accept="image/*" id="pimgf" hidden></label>
       <div class="fgrid grow">
@@ -167,6 +168,7 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
     </div></div></div>
     ${kind === 'combo' ? `<div class="fpane" data-t="combo" hidden><p class="mute small">Khi bán combo, kho sẽ trừ các hàng thành phần.</p><div class="srch">${icon('search')}<input id="cbq" placeholder="Tìm hàng thành phần"></div><div id="cbl"></div></div>` : ''}
     ${kind === 'hang' ? `<div class="fpane" data-t="units" hidden><p class="mute small">Vd: đơn vị cơ bản là “lon”, thêm “thùng” = 24 lon. Khi bán theo thùng, kho tự trừ 24 lon.</p><div id="unl"></div><button type="button" class="btn ol" id="unadd">+ Thêm đơn vị</button></div>` : ''}
+    ${kind === 'hang' && isNew ? `<div class="fpane" data-t="attrs" hidden><p class="mute small">Hàng có nhiều loại (màu, size, vị…)? Thêm thuộc tính, phần mềm tạo sẵn từng loại hàng với mã và tồn kho riêng.</p><div id="atl"></div><button type="button" class="btn ol" id="atadd">+ Thêm thuộc tính</button><div id="atv" class="mt"></div></div>` : ''}
     <div class="fpane" data-t="desc" hidden><label class="f"><span>Mô tả (hiện trên website bán hàng)</span><textarea name="note" rows="5">${esc(p.note)}</textarea></label></div>
     <p class="err" id="perr"></p></form>
     <div class="mfoot"><button class="btn" data-close>Bỏ qua</button>${isNew ? '<button class="btn ol" id="psave2">Lưu & Thêm mới</button>' : ''}<button class="btn pri" id="psave">Lưu</button></div>`, { wide: true });
@@ -182,9 +184,38 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
   const drawCombo = () => { const el = $('#cbl', sh); if (!el) return; el.innerHTML = combo.length ? `<table class="dt"><thead><tr><th>Hàng thành phần</th><th class="n">Số lượng</th>${gv ? '<th class="n">Giá vốn</th>' : ''}<th></th></tr></thead><tbody>${combo.map((c, i) => { const pp = S.products.find(x => x.id === c.product_id) || {}; return `<tr><td>${esc(pp.name || '?')}</td><td class="n"><input class="sm c_q" data-i="${i}" value="${qtyF(c.qty)}"></td>${gv ? `<td class="n">${money((pp.cost || 0) * c.qty)}</td>` : ''}<td><button type="button" class="cx" data-x="${i}">×</button></td></tr>`; }).join('')}</tbody></table>${gv ? `<p class="mute small">Giá vốn combo: <b>${money(combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0))}</b></p>` : ''}` : '<p class="mute">Chưa có hàng thành phần.</p>';
     $$('.c_q', el).forEach(i => i.onchange = () => { combo[+i.dataset.i].qty = parseQty(i.value) || 1; drawCombo(); }); $$('[data-x]', el).forEach(x => x.onclick = () => { combo.splice(+x.dataset.x, 1); drawCombo(); }); };
   if (kind === 'combo') { picker($('#cbq', sh), { list: () => S.products.filter(x => x.kind === 'hang' && x.active), text: x => x.name, keys: x => x.code, sub: x => esc(x.code), openOnFocus: false, onPick: x => { const c = combo.find(y => y.product_id === x.id); if (c) c.qty++; else combo.push({ product_id: x.id, qty: 1 }); $('#cbq', sh).value = ''; drawCombo(); } }); drawCombo(); }
+  let attrs = [], variants = [];
+  const combos = () => attrs.filter(a => a.name && a.values.length).reduce((acc, a) => acc.flatMap(c => a.values.map(v => ({ ...c, [a.name]: v }))), [{}]).filter(c => Object.keys(c).length);
+  const drawAttrs = () => {
+    const el = $('#atl', sh); if (!el) return;
+    el.innerHTML = attrs.map((a, i) => `<div class="row mt"><input class="at_n" data-i="${i}" value="${esc(a.name)}" placeholder="Tên thuộc tính (vd: Màu)"><input class="at_v grow" data-i="${i}" value="${esc(a.values.join(', '))}" placeholder="Giá trị, cách nhau dấu phẩy (vd: Đỏ, Xanh)"><button type="button" class="cx" data-x="${i}">×</button></div>`).join('');
+    $$('.at_n', el).forEach(x => x.onchange = () => { attrs[+x.dataset.i].name = x.value.trim(); drawVar(); });
+    $$('.at_v', el).forEach(x => x.onchange = () => { attrs[+x.dataset.i].values = x.value.split(',').map(v => v.trim()).filter(Boolean); drawVar(); });
+    $$('[data-x]', el).forEach(x => x.onclick = () => { attrs.splice(+x.dataset.x, 1); drawAttrs(); drawVar(); });
+  };
+  const drawVar = () => {
+    const el = $('#atv', sh); if (!el) return;
+    const cs = combos(), f = $('#pform', sh), price = parseMoney(f.elements.price.value), cost = f.elements.cost ? parseMoney(f.elements.cost.value) : 0;
+    variants = cs.map((c, i) => ({ attrs: c, price: (variants[i] && variants[i].key === JSON.stringify(c)) ? variants[i].price : price, cost, barcode: (variants[i] && variants[i].key === JSON.stringify(c)) ? variants[i].barcode : '', stock: (variants[i] && variants[i].key === JSON.stringify(c)) ? variants[i].stock : 0, key: JSON.stringify(c) }));
+    el.innerHTML = variants.length ? `<h3>${variants.length} loại hàng sẽ được tạo</h3><table class="dt"><thead><tr><th>Loại</th><th class="n">Giá bán</th><th class="n">Tồn ban đầu</th><th>Mã vạch</th></tr></thead><tbody>${variants.map((v, i) => `<tr><td>${esc(Object.values(v.attrs).join(' - '))}</td><td class="n"><input class="sm money v_p" data-i="${i}" value="${money(v.price)}"></td><td class="n"><input class="sm v_s" data-i="${i}" value="${qtyF(v.stock)}" inputmode="decimal"></td><td><input class="v_b" data-i="${i}" value="${esc(v.barcode)}"></td></tr>`).join('')}</tbody></table>` : '';
+    moneyInputs(el);
+    $$('.v_p', el).forEach(x => x.onchange = () => { variants[+x.dataset.i].price = parseMoney(x.value); });
+    $$('.v_s', el).forEach(x => x.onchange = () => { variants[+x.dataset.i].stock = parseQty(x.value); });
+    $$('.v_b', el).forEach(x => x.onchange = () => { variants[+x.dataset.i].barcode = x.value.trim(); });
+  };
+  const atb = $('#atadd', sh); if (atb) atb.onclick = () => { attrs.push({ name: '', values: [] }); drawAttrs(); };
   const save = async (btn, again) => {
     const f = $('#pform', sh), g = n => f.elements[n] ? f.elements[n].value : undefined;
     if (!g('name').trim()) { $('#perr', sh).textContent = 'Nhập tên hàng'; return; }
+    if (isNew && kind === 'hang' && variants.length) {
+      busy(btn, true);
+      try {
+        const cat = await catId(g('cat')), base = g('name').trim();
+        const rows = variants.map(v => ({ kind: 'hang', family: base, attrs: v.attrs, name: base + ' - ' + Object.values(v.attrs).join(' - '), unit: g('unit').trim(), price: v.price, cost: gv ? parseMoney(g('cost')) : 0, barcode: v.barcode, stock: v.stock, category_id: cat, image, note: (g('note') || '').trim(), min_stock: parseQty(g('min')), location: g('loc').trim(), sell_direct: f.elements.direct.checked, online: f.elements.online.checked, track_stock: f.elements.track.checked }));
+        ok(await sb.from('bh_products').insert(rows)); toast(`Đã tạo ${rows.length} loại hàng`); closeModal(); await after();
+      } catch (e) { $('#perr', sh).textContent = e.message; busy(btn, false); }
+      return;
+    }
     if (kind === 'combo' && !combo.length) { $('#perr', sh).textContent = 'Combo cần ít nhất 1 hàng thành phần'; return; }
     if (units.some(u => !u.unit || !(u.rate > 0))) { $('#perr', sh).textContent = 'Đơn vị quy đổi cần có tên và giá trị quy đổi'; return; }
     busy(btn, true);

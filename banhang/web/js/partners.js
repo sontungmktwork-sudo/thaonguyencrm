@@ -1,5 +1,5 @@
 // Đối tác: Khách hàng, Nhà cung cấp, Đối tác giao hàng
-import { S, sb, ok, rpc, $, $$, esc, money, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState } from './core.js';
 import { noPerm } from './goods.js';
 import { invoiceDetail, purchaseDetail } from './trans.js';
 
@@ -41,9 +41,9 @@ export async function pagePartners(m, type) {
         && (!st.bday || (r.birthday && +r.birthday.slice(5, 7) === (st.bday === 'this' ? new Date().getMonth() + 1 : +st.bday)))) : (st.act === '' || String(+(r.active !== false)) === st.act))),
     bulk: canEdit ? [...(isK ? [{ t: 'Gửi tin chăm sóc', fn: rows => { CARE.ids = rows.map(r => r.id); location.hash = '#/chamsoc'; } }] : []), ...(isAdmin() ? [{ t: 'Xóa', danger: 1, fn: async rows => { if (!await confirmBox(`Xóa <b>${rows.length}</b> ${label.toLowerCase()} đã chọn?`, 'Xóa')) return; ok(await sb.from(isK ? 'bh_customers' : 'bh_suppliers').delete().in('id', rows.map(r => r.id))); toast('Đã xóa'); after(); } }] : [])] : null,
     cols: () => isK ? [{ t: 'Mã khách hàng', r: r => esc(r.code) }, { t: 'Tên khách hàng', r: r => esc(r.name) }, { t: 'Điện thoại', r: r => esc(r.phone) }, { t: 'Nhóm khách hàng', hide: 1, r: r => esc(r.grp) }, { t: 'Email', hide: 1, r: r => esc(r.email) }, { t: 'Địa chỉ', hide: 1, r: r => esc(r.address) },
-      { t: 'Nợ hiện tại', n: 1, r: r => money(r.debt) }, { t: 'Tổng bán', n: 1, r: r => money(r.total_gross) }, { t: 'Tổng bán trừ trả hàng', n: 1, r: r => money(r.total_spent) }, { t: 'Ngày giao dịch cuối', hide: 1, r: r => r.last_tx_at ? dt(r.last_tx_at) : '' }]
+      { t: 'Nợ hiện tại', n: 1, r: r => money(r.debt) }, { t: 'Tổng bán', n: 1, r: r => money(r.total_gross) }, { t: 'Tổng bán trừ trả hàng', n: 1, r: r => money(r.total_spent) }, { t: 'Ngày giao dịch cuối', hide: 1, r: r => r.last_tx_at ? dt(r.last_tx_at) : '' }, { t: 'Điểm hiện tại', n: 1, hide: 1, r: r => qtyF(r.points || 0) }]
       : [{ t: 'Mã nhà cung cấp', r: r => esc(r.code) }, { t: 'Tên nhà cung cấp', r: r => esc(r.name) }, { t: 'Điện thoại', r: r => esc(r.phone) }, { t: 'Email', r: r => esc(r.email) }, { t: 'Nợ cần trả hiện tại', n: 1, r: r => money(r.debt) }, { t: 'Tổng mua', n: 1, r: r => money(r.total_bought) }],
-    foot: l => isK ? ['', '', '', '', '', '', money(l.reduce((s, r) => s + r.debt, 0)), money(l.reduce((s, r) => s + r.total_gross, 0)), money(l.reduce((s, r) => s + r.total_spent, 0)), ''] : ['', '', '', '', money(l.reduce((s, r) => s + r.debt, 0)), money(l.reduce((s, r) => s + r.total_bought, 0))],
+    foot: l => isK ? ['', '', '', '', '', '', money(l.reduce((s, r) => s + r.debt, 0)), money(l.reduce((s, r) => s + r.total_gross, 0)), money(l.reduce((s, r) => s + r.total_spent, 0)), '', qtyF(l.reduce((s, r) => s + +(r.points || 0), 0))] : ['', '', '', '', money(l.reduce((s, r) => s + r.debt, 0)), money(l.reduce((s, r) => s + r.total_bought, 0))],
     emptyTitle: `Chưa có ${label.toLowerCase()}`, empty: rows0.length ? '' : `Bấm “+ ${label}” hoặc “Import file” để thêm.`,
     detail: (r, box) => partnerDetail(type, r, box, after, pbs),
     bind: root => {
@@ -58,7 +58,7 @@ async function partnerDetail(type, r, box, after, pbs) {
   await detailTabs(box, {
     title: `${esc(r.name)} <span class="mute">${esc(r.code)}</span>`,
     tabs: [
-      ['info', 'Thông tin', el => { el.innerHTML = kvGrid([[isK ? 'Mã khách hàng' : 'Mã nhà cung cấp', esc(r.code)], ['Tên', esc(r.name)], isK && ['Loại khách', r.kind === 'congty' ? 'Công ty' : 'Cá nhân'], (r.company || r.tax_code) && ['Công ty / MST', esc([r.company, r.tax_code].filter(Boolean).join(' – '))], isK && ['Ngày giao dịch cuối', r.last_tx_at ? dt(r.last_tx_at) : '—'], ['Điện thoại', esc(r.phone || '—')], ['Email', esc(r.email || '—')], ['Nhóm', esc(r.grp || '—')], isK && ['Ngày sinh', r.birthday ? dOnly(r.birthday) : '—'], isK && ['Giới tính', esc(r.gender || '—')], isK && ['Bảng giá', esc((pbs.find(b => b.id === r.pricebook_id) || {}).name || 'Bảng giá chung')], ['Địa chỉ', esc(r.address || '—')], ['Ghi chú', esc(r.note || '—')], ['Nợ hiện tại', `<span class="${r.debt > 0 ? 'red' : ''}">${money(r.debt)}</span>`], [isK ? 'Tổng bán' : 'Tổng mua', money(isK ? r.total_gross : r.total_bought)], isK && ['Tổng bán trừ trả hàng', money(r.total_spent)]]); }],
+      ['info', 'Thông tin', el => { el.innerHTML = kvGrid([[isK ? 'Mã khách hàng' : 'Mã nhà cung cấp', esc(r.code)], ['Tên', esc(r.name)], isK && ['Loại khách', r.kind === 'congty' ? 'Công ty' : 'Cá nhân'], (r.company || r.tax_code) && ['Công ty / MST', esc([r.company, r.tax_code].filter(Boolean).join(' – '))], isK && ['Ngày giao dịch cuối', r.last_tx_at ? dt(r.last_tx_at) : '—'], isK && ['Điểm hiện tại', qtyF(r.points || 0)], ['Điện thoại', esc(r.phone || '—')], ['Email', esc(r.email || '—')], ['Nhóm', esc(r.grp || '—')], isK && ['Ngày sinh', r.birthday ? dOnly(r.birthday) : '—'], isK && ['Giới tính', esc(r.gender || '—')], isK && ['Bảng giá', esc((pbs.find(b => b.id === r.pricebook_id) || {}).name || 'Bảng giá chung')], ['Địa chỉ', esc(r.address || '—')], ['Ghi chú', esc(r.note || '—')], ['Nợ hiện tại', `<span class="${r.debt > 0 ? 'red' : ''}">${money(r.debt)}</span>`], [isK ? 'Tổng bán' : 'Tổng mua', money(isK ? r.total_gross : r.total_bought)], isK && ['Tổng bán trừ trả hàng', money(r.total_spent)]]); }],
       ['hist', isK ? 'Lịch sử bán/trả hàng' : 'Lịch sử nhập/trả hàng', async el => {
         let rows;
         if (isK) {
@@ -73,6 +73,11 @@ async function partnerDetail(type, r, box, after, pbs) {
           { empty: 'Chưa có giao dịch', onRow: x => { if (x.k === 'Bán hàng') invoiceDetail(x.id, null, after); else if (x.k === 'Nhập hàng') purchaseDetail(x, null, after); } });
         el.innerHTML = tb.html; tb.bind(el);
       }],
+      ...(isK ? [['pts', 'Lịch sử tích điểm', async el => {
+        const mv = ok(await sb.from('bh_point_moves').select('*').eq('customer_id', r.id).order('created_at', { ascending: false }).limit(200));
+        el.innerHTML = `<p>Điểm hiện tại: <b>${qtyF(r.points || 0)}</b> ${isAdmin() ? '<button class="btn sm ol" id="padj">Điều chỉnh điểm</button>' : ''}</p>` + table(mv, [{ t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Chứng từ', k: 'ref' }, { t: 'Nội dung', k: 'note' }, { t: 'Điểm', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Sau giao dịch', n: 1, r: x => qtyF(x.after) }], { empty: 'Chưa có lịch sử điểm' }).html;
+        const a = $('#padj', el); if (a) a.onclick = () => import('./promo.js').then(x => x.adjustPoints(r, after));
+      }]] : []),
       ...(can('quy') ? [['debt', isK ? 'Nợ cần thu từ khách' : 'Nợ cần trả NCC', async el => {
         const c = ok(await sb.from('bh_cash').select('*').eq('partner_type', type).eq('partner_id', r.id).order('created_at', { ascending: false }).limit(300));
         el.innerHTML = table(c, [{ t: 'Mã phiếu', r: x => `<b>${esc(x.code)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại', r: x => esc(x.category) }, { t: 'Chứng từ', r: x => esc(x.ref) }, { t: 'Giá trị', n: 1, r: x => `<span class="${x.kind === 'thu' ? 'green' : 'red'}">${money(x.amount)}</span>` }, { t: '', r: x => x.status === 'done' ? '' : badge('Đã hủy', 'red') }], { empty: 'Chưa có thanh toán' }).html;

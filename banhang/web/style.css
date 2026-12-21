@@ -444,3 +444,8 @@ tr.done td{background:#f4fbf6}
 @media (max-width:900px){.fundsum{justify-content:space-between;flex-wrap:wrap}.fs{min-width:45%;padding:6px}.mdrop.mega{min-width:0;flex-direction:column}.mcol+.mcol{border-left:0}}
 @media (max-width:760px){.top{padding:0 12px}.lp{padding:12px 12px calc(var(--bnav) + 30px)}.care-hero{padding:24px 18px}.care-hero h1{font-size:22px}.pinfo,.pform{flex-direction:column}.rviewer{padding:8px}.rpage{padding:14px}.tbtn{display:none}}
 .srch .sfil .ic,.srch .sbtn .ic{position:static;color:var(--ink2)}
+.promobox{background:#effaf3;border:1px solid #cdeedb;border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:2px}.promobox .ic{width:15px;height:15px;vertical-align:-2px}
+.cl.gift{background:#f6fcf8}.cl.gift .cq{border:0}
+.paylist{background:var(--soft);border-radius:8px;padding:6px 10px}
+.imgup.sm{width:70px;height:70px}
+.pcond{background:var(--soft);border-radius:8px;padding:12px 12px 2px;margin-bottom:10px}
