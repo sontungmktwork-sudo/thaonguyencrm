@@ -227,7 +227,7 @@ export function qrUrl(amount, info) {
 export function receiptHtml(inv, items) {
   const sh = S.shop;
   const remain = inv.total - inv.paid;
-  const qr = inv.method === 'chuyen_khoan' || remain > 0 ? qrUrl(remain > 0 ? remain : inv.total, inv.code) : '';
+  const qr = !inv.delivery && (inv.method === 'chuyen_khoan' || remain > 0) ? qrUrl(remain > 0 ? remain : inv.total, inv.code) : '';
   return `<h1>${esc(sh.name || 'Cửa hàng')}</h1>
   ${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}
   <div class="line"></div><div class="c b big">HÓA ĐƠN BÁN HÀNG</div>
@@ -242,7 +242,9 @@ export function receiptHtml(inv, items) {
   <tr class="b big"><td>Khách cần trả</td><td class="r">${money(inv.total)}</td></tr>
   <tr><td>Khách thanh toán (${METHODS[inv.method] || ''})</td><td class="r">${money(inv.given ?? inv.paid)}</td></tr>
   ${inv.given > inv.total ? `<tr><td>Tiền thừa</td><td class="r">${money(inv.given - inv.total)}</td></tr>` : ''}
-  ${remain > 0 ? `<tr class="b"><td>Còn nợ</td><td class="r">${money(remain)}</td></tr>` : ''}</table>
+  ${inv.ship_fee ? `<tr><td>Phí giao hàng</td><td class="r">${money(inv.ship_fee)}</td></tr>` : ''}
+  ${inv.cod && !inv.cod_collected ? `<tr class="b"><td>Thu hộ (COD)</td><td class="r">${money(inv.cod)}</td></tr>` : remain > 0 ? `<tr class="b"><td>Còn nợ</td><td class="r">${money(remain)}</td></tr>` : ''}</table>
+  ${inv.delivery ? `<div class="line"></div><div class="s"><b>Giao đến:</b> ${esc([inv.delivery.receiver, inv.delivery.phone].filter(Boolean).join(' – '))}<br>${esc(inv.delivery.address || '')}${inv.delivery.note ? '<br>Ghi chú: ' + esc(inv.delivery.note) : ''}</div>` : ''}
   ${qr ? `<img src="${qr}" alt=""><div class="c s">Quét mã để chuyển khoản</div>` : ''}
   <div class="line"></div><div class="c s">${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}</div>`;
 }
@@ -313,3 +315,100 @@ export function picker(input, opts) {
 export const badge = (t, c = '') => `<span class="bdg ${c}">${t}</span>`;
 export const stBadge = s => s === 'cancelled' ? badge('Đã hủy', 'red') : badge('Hoàn thành', 'green');
 export const icon = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+// ======================= TRANG DANH SÁCH KIỂU KIOTVIET =======================
+// Bộ lọc bên trái, ô tìm + nút bên phải, bảng có dòng mở chi tiết ngay bên dưới.
+const TIME_OPTS = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7d', '7 ngày qua'], ['30d', '30 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['year', 'Năm nay'], ['all', 'Toàn thời gian'], ['custom', 'Tùy chỉnh']];
+function fboxHtml(f, st) {
+  let inner = '';
+  if (f.type === 'time') inner = `<div class="opts">${TIME_OPTS.map(([k, l]) => `<label class="opt"><input type="radio" name="f_rk" value="${k}"${st.rk === k ? ' checked' : ''}> ${l}</label>`).join('')}</div>
+    <div class="fcus"${st.rk === 'custom' ? '' : ' hidden'}><input type="date" class="ffrom" value="${st.from}"><input type="date" class="fto" value="${st.to}"></div>`;
+  else if (f.type === 'radio') inner = `<div class="opts">${f.options.map(([v, l]) => `<label class="opt"><input type="radio" name="f_${f.k}" value="${esc(v)}"${String(st[f.k]) === String(v) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
+  else if (f.type === 'checks') inner = `<div class="opts">${f.options.map(([v, l]) => `<label class="opt"><input type="checkbox" name="f_${f.k}" value="${esc(v)}"${(st[f.k] || []).includes(v) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>`;
+  else if (f.type === 'select') inner = `<select name="f_${f.k}">${f.options.map(([v, l]) => `<option value="${esc(v)}"${String(st[f.k]) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<div class="fbox" data-k="${f.k}"><h3>${f.t}</h3>${inner}</div>`;
+}
+export function listPage(m, cfg) {
+  const st = cfg.state;
+  (cfg.filters || []).forEach(f => {
+    if (f.type === 'time') { if (!st.rk) { st.rk = f.def || 'month'; [st.from, st.to] = range(st.rk); } }
+    else if (st[f.k] === undefined) st[f.k] = f.def;
+  });
+  if (st.q === undefined) st.q = '';
+  m.innerHTML = `<div class="lp${cfg.filters && cfg.filters.length ? '' : ' nofil'}">
+    <aside class="lside"><div class="lsh"><h1>${cfg.title}</h1><button class="x lfclose" aria-label="Đóng">×</button></div>${(cfg.filters || []).map(f => fboxHtml(f, st)).join('')}${cfg.sideExtra || ''}</aside>
+    <div class="lov"></div>
+    <section class="lmain"><h1 class="lmt">${cfg.title}</h1>
+      <div class="ltool">${cfg.noSearch ? '' : `<div class="srch">${icon('search')}<input class="lq" placeholder="${cfg.placeholder || 'Tìm kiếm'}" value="${esc(st.q)}"></div>`}
+        ${cfg.filters && cfg.filters.length ? `<button class="btn lfbtn">${icon('filter')} Lọc</button>` : ''}<div class="pact">${cfg.actions || ''}</div></div>
+      ${cfg.top || ''}<div class="lsum"></div><div class="card flush ltable"><div class="lbody"><div class="center"><div class="spin"></div></div></div></div></section></div>`;
+  const side = $('.lside', m), lp = $('.lp', m);
+  const openF = on => lp.classList.toggle('fopen', on);
+  const fb = $('.lfbtn', m); if (fb) fb.onclick = () => openF(true);
+  $('.lfclose', m).onclick = () => openF(false); $('.lov', m).onclick = () => openF(false);
+  let rows = [], shown = 600, openId = null;
+  const api = { st, reload, redraw, rows: () => rows };
+  async function reload() {
+    try { rows = await cfg.load(st); redraw(); } catch (e) { $('.lbody', m).innerHTML = `<p class="err pad">${esc(e.message)}</p>`; }
+  }
+  function list() {
+    let l = cfg.filter ? cfg.filter(rows, st) : rows;
+    if (st.q && cfg.keys) l = l.filter(r => match(st.q, ...cfg.keys(r)));
+    return l;
+  }
+  function redraw() {
+    const l = list(), cols = cfg.cols(st);
+    const s = $('.lsum', m); s.innerHTML = cfg.sum ? cfg.sum(l, st) : ''; s.hidden = !s.innerHTML;
+    const view = l.slice(0, shown);
+    $('.lbody', m).innerHTML = `<div class="tw"><table class="dt kv-t"><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}">${c.t}</th>`).join('')}</tr></thead>
+      ${cfg.foot && l.length ? `<tbody class="ftop"><tr>${cfg.foot(l, st).map((f, i) => `<td class="${cols[i] && cols[i].n ? 'n' : ''}">${f ?? ''}</td>`).join('')}</tr></tbody>` : ''}
+      <tbody class="rows">${view.length ? view.map((r, i) => `<tr data-i="${i}" class="click${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}">${cols.map(c => `<td class="${c.n ? 'n' : ''}" data-l="${esc(c.t)}">${c.r ? c.r(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')
+        : `<tr><td colspan="${cols.length}" class="empty">${cfg.empty || 'Không có dữ liệu'}</td></tr>`}</tbody></table></div>
+      ${l.length > shown ? `<div class="center-t pad"><button class="btn lmore">Xem thêm (${l.length - shown})</button></div>` : ''}`;
+    const more = $('.lmore', m); if (more) more.onclick = () => { shown += 600; redraw(); };
+    if (cfg.after) cfg.after($('.lbody', m), view, api);
+    $$('tbody.rows tr[data-i]', m).forEach(tr => tr.onclick = e => {
+      if (e.target.closest('a,button,input,select,label')) return;
+      const r = view[+tr.dataset.i], nx = tr.nextElementSibling;
+      $$('tr.dx', m).forEach(x => x.remove()); $$('tr.open', m).forEach(x => x.classList.remove('open'));
+      if (nx && nx.classList.contains('dx') && openId === r) { openId = null; return; }
+      if (!cfg.detail) return;
+      openId = r; tr.classList.add('open');
+      const dx = document.createElement('tr'); dx.className = 'dx'; dx.innerHTML = `<td colspan="${cols.length}"><div class="dpanel"><div class="center"><div class="spin"></div></div></div></td>`;
+      tr.after(dx);
+      Promise.resolve(cfg.detail(r, $('.dpanel', dx), reload)).catch(er => { $('.dpanel', dx).innerHTML = `<p class="err">${esc(er.message)}</p>`; });
+    });
+  }
+  const q = $('.lq', m); if (q) q.oninput = () => { st.q = q.value; shown = 600; redraw(); };
+  // sự kiện bộ lọc
+  (cfg.filters || []).forEach(f => {
+    const box = $(`.fbox[data-k="${f.k}"]`, side); if (!box) return;
+    const after = () => { if (f.server === false) redraw(); else reload(); };
+    if (f.type === 'time') {
+      $$('input[name=f_rk]', box).forEach(i => i.onchange = () => { st.rk = i.value; $('.fcus', box).hidden = st.rk !== 'custom'; if (st.rk !== 'custom') { [st.from, st.to] = range(st.rk); reload(); } });
+      $$('.ffrom,.fto', box).forEach(i => i.onchange = () => { st.from = $('.ffrom', box).value || st.from; st.to = $('.fto', box).value || st.to; if (st.from > st.to) [st.from, st.to] = [st.to, st.from]; reload(); });
+    } else if (f.type === 'radio') $$('input', box).forEach(i => i.onchange = () => { st[f.k] = i.value; after(); });
+    else if (f.type === 'checks') $$('input', box).forEach(i => i.onchange = () => { st[f.k] = $$('input:checked', box).map(x => x.value); after(); });
+    else if (f.type === 'select') $('select', box).onchange = e => { st[f.k] = e.target.value; after(); };
+  });
+  if (cfg.bind) cfg.bind(m, api);
+  reload();
+  return api;
+}
+
+// Khung chi tiết trong dòng mở rộng: tab + nút thao tác
+// tabs: [[key, label, async (el) => void]], actions: html, bind(panel)
+export async function detailTabs(box, { title = '', tabs, actions = '', bind }) {
+  box.innerHTML = `${title ? `<div class="dtitle">${title}</div>` : ''}<div class="tabs sm">${tabs.map(([k, l], i) => `<button class="tab${i ? '' : ' on'}" data-t="${k}">${l}</button>`).join('')}</div><div class="dbody"></div>${actions ? `<div class="dact">${actions}</div>` : ''}`;
+  const body = $('.dbody', box);
+  const show = async k => { $$('.tabs .tab', box).forEach(t => t.classList.toggle('on', t.dataset.t === k)); body.innerHTML = '<div class="center"><div class="spin"></div></div>'; const t = tabs.find(x => x[0] === k); try { await t[2](body); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
+  $$('.tabs .tab', box).forEach(t => t.onclick = () => show(t.dataset.t));
+  await show(tabs[0][0]);
+  if (bind) bind(box);
+}
+// Mở chi tiết trong hộp thoại (khi xem từ trang khác)
+export function modalBox(title, sub = '') { const sh = openModal(`${modalHead(title, sub)}<div class="mbody"></div>`, { wide: true }); return $('.mbody', sh); }
+export const kvGrid = pairs => `<div class="kvg">${pairs.filter(Boolean).map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+export const DST = { cho_lay: ['Chờ lấy hàng', 'amber'], dang_giao: ['Đang giao', 'blue'], thanh_cong: ['Giao thành công', 'green'], chuyen_hoan: ['Chuyển hoàn', 'red'], da_huy: ['Đã hủy', 'red'] };
+export const OST = { tam: ['Phiếu tạm', ''], xac_nhan: ['Đã xác nhận', 'blue'], hoan_thanh: ['Hoàn thành', 'green'], huy: ['Đã hủy', 'red'] };
+export const TIME_FILTER = { k: 'rk', t: 'Thời gian', type: 'time' };
