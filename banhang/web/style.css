@@ -482,3 +482,10 @@ tr.done td{background:#f4fbf6}
 @media (max-width:1100px){.bsw .tbtn span.bswn{max-width:130px}}
 @media (max-width:760px){.bsw{display:block!important}.bsw .tbtn{display:flex!important;padding:6px 6px}.bsw .tbtn span.bswn{max-width:96px;font-size:13px}.bswd{left:auto;right:0}}
 .warnline{color:#b45309;font-size:13px;margin:6px 0}.row2{display:flex;gap:8px}.chks.col{display:flex;flex-direction:column;gap:10px;margin:6px 0 10px}
+/* Lô / Serial / Hạng */
+.xrow{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.xrow input.sm{width:130px}.xrow textarea{width:100%;min-width:200px;font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.serl{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin:10px 0;padding:2px}
+.sers{font-size:12px;margin-top:2px}.sers .lnk{font-size:12px;text-align:left}
+.rser{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px}.chk.sm{font-size:12.5px}
+.bdg.tier{background:#fdf2d0;color:#8a5a00;border:1px solid #f3d48a}
+#tf input[data-f="name"]{text-align:left;width:140px}

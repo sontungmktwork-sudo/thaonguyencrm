@@ -87,7 +87,13 @@ export async function loadCats() { S.cats = ok(await sb.from('bh_categories').se
 export async function loadCustomers() { S.customers = await all(() => sb.from('bh_customers').select('*').order('name')); S.loaded.c = 1; return S.customers; }
 export async function loadSuppliers() { S.suppliers = await all(() => sb.from('bh_suppliers').select('*').order('name')); S.loaded.s = 1; return S.suppliers; }
 export async function loadStaff() { S.staff = ok(await sb.from('bh_staff').select('*').order('created_at')); return S.staff; }
-export async function loadShop() { const r = ok(await sb.from('bh_settings').select('value').eq('key', 'shop').maybeSingle()); S.shop = (r && r.value) || {}; return S.shop; }
+export async function loadShop() {
+  const rows = ok(await sb.from('bh_settings').select('key,value').in('key', ['shop', 'tiers'])) || [];
+  const g = k => (rows.find(r => r.key === k) || {}).value;
+  S.shop = g('shop') || {}; S.tiers = g('tiers') || null; return S.shop;
+}
+// Hạng thành viên theo tổng tiền đã mua
+export const tierOf = c => { const T = S.tiers; if (!c || !T || !T.enabled || !T.list) return null; let best = null; for (const t of T.list) if ((+c.total_spent || 0) >= (t.min || 0) && (!best || (t.min || 0) >= (best.min || 0))) best = t; return best; };
 export const ensure = async (...k) => Promise.all(k.map(x => (x === 'p' && !S.loaded.p) ? loadProducts() : (x === 'c' && !S.loaded.c) ? loadCustomers() : (x === 's' && !S.loaded.s) ? loadSuppliers() : null));
 export const catName = id => (S.cats.find(c => c.id === id) || {}).name || '';
 
@@ -263,7 +269,7 @@ export function receiptHtml(inv, items) {
   <div class="s">Khách: ${esc(inv.customer_name)}${inv.customer_phone ? ' – ' + esc(inv.customer_phone) : ''}</div>
   ${sh.printStaff !== false ? `<div class="s">Thu ngân: ${esc(nameOf(inv.staff))}</div>` : ''}
   <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>
-  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
+  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}${i.serials && i.serials.length ? '<br><span class="s">SN: ' + esc(i.serials.join(', ')) + '</span>' : ''}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
   </tbody></table><div class="line"></div>
   <table><tr><td>Tổng tiền hàng</td><td class="r">${money(inv.subtotal)}</td></tr>
   ${inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0) > 0 ? `<tr><td>Giảm giá</td><td class="r">-${money(inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0))}</td></tr>` : ''}

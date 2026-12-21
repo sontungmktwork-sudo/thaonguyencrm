@@ -1,4 +1,6 @@
+import { pickSerials } from './goods.js';
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
+import { tierOf } from './core.js';
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl } from './core.js';
 
 const KEY = 'tnbh-pos-v2';
@@ -96,10 +98,10 @@ export async function renderPOS(main) {
     html: p => `<div class="pirow">${p.image ? `<img class="pith" src="${imgUrl(p.image)}" alt="">` : ''}<span class="grow">${esc(p.name)}</span><b>${money(priceFor(p, T()))}</b></div>`,
     sub: p => `${esc(p.code)}${p.barcode ? ' · ' + esc(p.barcode) : ''} · Tồn: ${p.track_stock ? qtyF(p.stock) : '—'}`,
     openOnFocus: false, max: 40,
-    onEnter: v => { const u = PU.find(x => x.barcode && x.barcode === v.trim()); if (u) { const p = S.products.find(x => x.id === u.product_id); if (p) { add(p, 1, u); q.value = ''; return true; } } const p = byCode(v); if (p) { add(p); q.value = ''; return true; } return false; },
+    onEnter: v => { const u = PU.find(x => x.barcode && x.barcode === v.trim()); if (u) { const p = S.products.find(x => x.id === u.product_id); if (p) { add(p, 1, u); q.value = ''; return true; } } const p = byCode(v); if (p) { add(p); q.value = ''; return true; } if (v.trim().length >= 4) { bySerial(v.trim()).then(ok2 => { if (ok2) q.value = ''; }); } return false; },
     onPick: p => { add(p); q.value = ''; q.focus(); }
   });
-  $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = byCode(c); if (p) add(p); else toast('Không có hàng mã ' + c, true); };
+  $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = byCode(c); if (p) add(p); else if (!await bySerial(c)) toast('Không có hàng mã ' + c, true); };
   $('#pmenu').onclick = () => {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>
@@ -123,10 +125,25 @@ export async function renderPOS(main) {
 }
 const byCode = v => { const n = String(v || '').trim().toUpperCase(); if (!n) return null; return S.products.find(p => p.active && (p.barcode && p.barcode.toUpperCase() === n || p.code === n)); };
 
-function add(p, n = 1, u = null) {
+// Quét Serial/IMEI → thêm đúng hàng và serial đó
+async function bySerial(v) {
+  if (T().type !== 'hd') return false;
+  let q = sb.from('bh_serials').select('product_id,serial').eq('serial', v).eq('status', 'ton'); if (S.branch) q = q.eq('branch_id', S.branch);
+  const r = ok(await q.limit(1))[0]; if (!r) return false;
+  const p = S.products.find(x => x.id === r.product_id); if (!p) return false;
+  const ex = T().items.find(i => i.product_id === p.id && i.serials && i.serials.includes(r.serial)); if (ex) { toast('Serial này đã có trong đơn', true); return true; }
+  add(p, 1, null, [r.serial]); return true;
+}
+function add(p, n = 1, u = null, ser = null) {
+  if (p.track_serial && T().type === 'hd' && !ser) {
+    const t0 = T(), ex = t0.items.find(i => i.product_id === p.id && i.serials);
+    pickSerials(p, ex ? ex.serials : []).then(r => { if (r === null) return; if (ex) { ex.serials = r; ex.qty = r.length; if (!r.length) t0.items.splice(t0.items.indexOf(ex), 1); save(); drawCart(); drawRight(); drawTabs(); } else if (r.length) add(p, r.length, u, r); }).catch(fail);
+    return;
+  }
   const t = T(), price = u ? u.price : priceFor(p, t);
   const it = t.items.find(i => i.product_id === p.id && !i.discount && i.price === price && (i.unit_id || null) === (u ? u.id : null));
-  if (it) it.qty = +(it.qty + n).toFixed(3); else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: u ? u.unit : p.unit, unit_id: u ? u.id : null, rate: u ? +u.rate : 1, price, discount: 0, qty: n });
+  if (ser) { const ex = t.items.find(i => i.product_id === p.id && i.serials); if (ex) { ex.serials = [...new Set([...ex.serials, ...ser])]; ex.qty = ex.serials.length; } else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: p.unit, unit_id: null, rate: 1, price, discount: 0, qty: ser.length, serials: ser }); }
+  else if (it) it.qty = +(it.qty + n).toFixed(3); else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: u ? u.unit : p.unit, unit_id: u ? u.id : null, rate: u ? +u.rate : 1, price, discount: 0, qty: n });
   if (p.track_stock && p.stock - (it ? it.qty : n) < 0 && S.shop.allowNegative === false && t.type === 'hd') toast(`"${p.name}" chỉ còn ${qtyF(p.stock)}`, true);
   save(); drawCart(); drawRight(); drawTabs();
   const rows = $$('#cart .cl'), el = rows[it ? t.items.indexOf(it) : rows.length - 1]; if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest' }); }
@@ -161,8 +178,8 @@ function drawCart() {
       const p = S.products.find(x => x.id === i.product_id) || {};
       const low = p.track_stock && p.kind === 'hang' && p.stock < i.qty * (i.rate || 1) && t.type === 'hd';
       return `<div class="cl" data-k="${k}"><span class="ci mute">${k + 1}</span>
-        <div class="cn"><span class="mute small">${esc(i.code)}</span> <b>${esc(i.name)}</b>${PU.some(u => u.product_id === i.product_id) ? ` <select class="cu">${[[null, p.unit || 'Đơn vị cơ bản', 1], ...PU.filter(u => u.product_id === i.product_id).map(u => [u.id, u.unit, u.rate])].map(([id, n]) => `<option value="${id ?? ''}"${(i.unit_id || null) === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : i.unit ? ` <span class="mute small">(${esc(i.unit)})</span>` : ''}${low ? ` <span class="red small">· tồn ${qtyF(p.stock)}</span>` : ''}</div>
-        <div class="cq"><button class="qb" data-d="-1" aria-label="Bớt">−</button><input class="qi" value="${qtyF(i.qty)}" inputmode="decimal" aria-label="Số lượng"><button class="qb" data-d="1" aria-label="Thêm">+</button></div>
+        <div class="cn"><span class="mute small">${esc(i.code)}</span> <b>${esc(i.name)}</b>${i.serials ? `<div class="sers"><button class="lnk csr">${i.serials.length ? 'Serial: ' + esc(i.serials.join(', ')) : '+ Chọn Serial/IMEI'}</button></div>` : ''}${PU.some(u => u.product_id === i.product_id) ? ` <select class="cu">${[[null, p.unit || 'Đơn vị cơ bản', 1], ...PU.filter(u => u.product_id === i.product_id).map(u => [u.id, u.unit, u.rate])].map(([id, n]) => `<option value="${id ?? ''}"${(i.unit_id || null) === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : i.unit ? ` <span class="mute small">(${esc(i.unit)})</span>` : ''}${low ? ` <span class="red small">· tồn ${qtyF(p.stock)}</span>` : ''}</div>
+        <div class="cq">${i.serials ? `<input class="qi" value="${qtyF(i.qty)}" readonly aria-label="Số lượng" title="Số lượng = số Serial đã chọn">` : `<button class="qb" data-d="-1" aria-label="Bớt">−</button><input class="qi" value="${qtyF(i.qty)}" inputmode="decimal" aria-label="Số lượng"><button class="qb" data-d="1" aria-label="Thêm">+</button>`}</div>
         <div class="cp">${edit ? `<button class="lnk cpe">${money(i.price - lineDisc(t, i, k))}</button>` : money(i.price - lineDisc(t, i, k))}${lineDisc(t, i, k) ? `<div class="mute small"><s>${money(i.price)}</s>${promoLine(t, k) > (i.discount || 0) ? ' <span class="bdg green">KM</span>' : ''}</div>` : ''}</div>
         <div class="ct">${money((i.price - lineDisc(t, i, k)) * i.qty)}</div><button class="cx" aria-label="Xóa">×</button></div>`;
     }).join('') + (t.use_promo === false || pv(t).sig !== sigOf(t) ? '' : (pv(t).gifts || []).map(g => { const p = S.products.find(x => x.id === g.product_id) || {}; return `<div class="cl gift"><span class="ci">🎁</span><div class="cn"><b>${esc(p.name || '?')}</b> <span class="bdg green">Tặng</span></div><div class="cq center-t">${qtyF(g.qty)}</div><div class="cp mute"><s>${money(p.price || 0)}</s></div><div class="ct">0</div><span></span></div>`; }).join(''));
@@ -174,6 +191,7 @@ function drawCart() {
       qi.onkeydown = e => { if (e.key === 'Enter') { qi.blur(); $('#psq').focus(); } };
       $('.cx', row).onclick = () => { t.items.splice(k, 1); redraw(); };
       const pe = $('.cpe', row); if (pe) pe.onclick = () => editLine(it);
+      const sr = $('.csr', row); if (sr) sr.onclick = async () => { const p = S.products.find(x => x.id === it.product_id); if (!p) return; const r = await pickSerials(p, it.serials).catch(fail); if (!r) return; if (!r.length) t.items.splice(k, 1); else { it.serials = r; it.qty = r.length; } redraw(); };
       const cu = $('.cu', row); if (cu) cu.onchange = () => { const u = PU.find(x => String(x.id) === cu.value); const p = S.products.find(x => x.id === it.product_id) || {}; it.unit_id = u ? u.id : null; it.unit = u ? u.unit : p.unit; it.rate = u ? +u.rate : 1; it.price = u ? u.price : priceFor(p, t); it.discount = 0; redraw(); };
     });
   }
@@ -198,7 +216,7 @@ function drawGrid(box) {
 // ---------- bảng bên phải ----------
 function custHtml(t) {
   const cust = t.customer ? S.customers.find(x => x.id === t.customer) : null;
-  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b><div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}</div></div><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
+  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b>${(() => { const tr = tierOf(cust); return tr ? ` <span class="bdg tier">${esc(tr.name)}${tr.pct ? ' −' + tr.pct + '%' : ''}</span>` : ''; })()}<div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}</div></div><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
     : `<div class="srch grow">${icon('user')}<input id="pcust" placeholder="Tìm khách hàng (F4)" autocomplete="off"></div><button class="btn icon" id="cadd" title="Thêm khách hàng">+</button>`}</div>
     ${PB.length ? `<select id="ppb" class="wide"><option value="">Bảng giá chung</option>${PB.map(b => `<option value="${b.id}"${t.pricebook === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : ''}`;
 }
@@ -312,7 +330,7 @@ async function pay() {
   if (!dh && !giao && c.paid < c.need && !t.customer) { toast('Khách lẻ phải trả đủ. Chọn khách hàng để ghi nợ.', true); return; }
   if (giao && !t.delivery.address && !t.customer) { toast('Nhập địa chỉ giao hàng', true); return; }
   const btn = document.querySelector('.modal #ppay') || $('#ppay'); paying = true; busy(btn, true);
-  const items = t.items.map((i, k) => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: dh ? (i.discount || 0) : lineDisc(t, i, k), unit_id: i.unit_id || null }));
+  const items = t.items.map((i, k) => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: dh ? (i.discount || 0) : lineDisc(t, i, k), unit_id: i.unit_id || null, serials: i.serials || undefined }));
   const delivery = giao ? { ...t.delivery } : null;
   try {
     let r;

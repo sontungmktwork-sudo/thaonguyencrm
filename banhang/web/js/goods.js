@@ -10,6 +10,35 @@ export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_
 
 // ---------- khung soạn phiếu có danh sách hàng (nhập hàng, trả hàng nhập, kiểm kho, xuất hủy) ----------
 // cfg: {title, back, cols:[{k,t,type:'qty'|'money'|'show', def:p=>v, show:it=>html}], line:it=>number, side:(D,redraw)=>html, bindSide:(el,D,redraw), allowAll, filterP}
+export const serialsOf = v => [...new Set(String(v || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean))];
+// Ô nhập thêm dưới tên hàng: số lô + hạn dùng (nhập hàng), Serial/IMEI (nhập: gõ; chuyển: chọn)
+function lineExtra(it, k, ex) {
+  const p = it.p, out = [];
+  if (ex.lot && p.track_lot) out.push(`<div class="xrow"><input class="xin sm" data-k="${k}" data-f="lot_no" placeholder="Số lô" value="${esc((it.lot || {}).lot_no || '')}"><input type="date" class="xin sm" data-k="${k}" data-f="expiry" title="Hạn sử dụng" value="${esc((it.lot || {}).expiry || '')}"></div>`);
+  if (ex.serial && p.track_serial) out.push(ex.serial === 'pick'
+    ? `<div class="xrow"><button type="button" class="lnk xpick" data-k="${k}">${(it.serials || []).length ? 'Serial: ' + esc(it.serials.join(', ')) : '+ Chọn Serial/IMEI'}</button></div>`
+    : `<div class="xrow"><textarea class="xin sm" data-k="${k}" data-f="serials" rows="2" placeholder="Nhập Serial/IMEI, mỗi dòng một mã (số lượng = số mã)">${esc((it.serials || []).join('\n'))}</textarea></div>`);
+  return out.join('');
+}
+// Chọn Serial/IMEI còn trong kho chi nhánh hiện tại
+export async function pickSerials(p, chosen = []) {
+  let q = sb.from('bh_serials').select('id,serial').eq('product_id', p.id).eq('status', 'ton');
+  if (S.branch) q = q.eq('branch_id', S.branch);
+  const list = ok(await q.order('serial').limit(2000));
+  return new Promise(res => {
+    let done = false; const sel = new Set(chosen);
+    const sh = openModal(`${modalHead('Chọn Serial/IMEI', esc(p.name))}<div class="srch">${icon('search')}<input id="sq" placeholder="Tìm hoặc quét Serial/IMEI"></div>
+      <div class="serl" id="sl"></div><p class="mute small" id="sc"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="sok">Xong</button></div>`, { onClose: () => { if (!done) res(null); } });
+    const draw = () => { const f = $('#sq', sh).value.trim().toLowerCase(); const l = list.filter(x => !f || x.serial.toLowerCase().includes(f)).slice(0, 300);
+      $('#sl', sh).innerHTML = l.length ? l.map(x => `<label class="chk"><input type="checkbox" value="${esc(x.serial)}" ${sel.has(x.serial) ? 'checked' : ''}> ${esc(x.serial)}</label>`).join('') : '<p class="mute">Không còn Serial/IMEI nào trong kho chi nhánh này.</p>';
+      $$('#sl input', sh).forEach(i => i.onchange = () => { if (i.checked) sel.add(i.value); else sel.delete(i.value); $('#sc', sh).textContent = 'Đã chọn ' + sel.size; });
+      $('#sc', sh).textContent = 'Đã chọn ' + sel.size + ' / còn ' + list.length + ' trong kho'; };
+    $('#sq', sh).oninput = draw;
+    $('#sq', sh).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); const x = list.find(y => y.serial.toLowerCase() === v.toLowerCase()); if (x) { sel.add(x.serial); e.target.value = ''; draw(); } } };
+    $('#sok', sh).onclick = () => { done = true; closeModal(); res([...sel]); };
+    draw(); setTimeout(() => $('#sq', sh).focus(), 50);
+  });
+}
 export async function docEditor(m, cfg) {
   await ensure('p');
   const D = cfg.init || { items: [] };
@@ -20,7 +49,7 @@ export async function docEditor(m, cfg) {
   const addP = p => { if (cfg.filterP && !cfg.filterP(p)) return toast('Hàng này không theo dõi tồn kho', true); const it = D.items.find(i => i.p.id === p.id); if (it) { if (cfg.cols[0].type === 'qty') it[cfg.cols[0].k]++; } else { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); }); D.items.push(n); } drawItems(); drawSide(); setTimeout(() => { const ins = $$('#ditems input'); const idx = D.items.findIndex(i => i.p.id === p.id); const el = $$('#ditems tbody tr')[idx]; if (el) { const f = $('input', el); if (f && cfg.focusFirst) f.focus(); } }, 0); };
   const drawItems = () => {
     $('#ditems').innerHTML = D.items.length ? `<div class="tw"><table class="dt"><thead><tr><th>#</th><th>Hàng hóa</th>${cfg.cols.map(c => `<th class="n">${c.t}</th>`).join('')}${cfg.line ? '<th class="n">Thành tiền</th>' : ''}<th></th></tr></thead><tbody>
-      ${D.items.map((it, k) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div></td>
+      ${D.items.map((it, k) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div>${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
         ${cfg.cols.map(c => `<td class="n">${c.type === 'show' ? c.show(it) : `<input class="sm ${c.type === 'money' ? 'money' : ''}" data-k="${k}" data-c="${c.k}" value="${it[c.k] == null ? '' : c.type === 'money' ? money(it[c.k]) : qtyF(it[c.k])}" inputmode="${c.type === 'money' ? 'numeric' : 'decimal'}">`}</td>`).join('')}
         ${cfg.line ? `<td class="n"><b>${money(cfg.line(it))}</b></td>` : ''}<td><button class="cx" data-x="${k}">×</button></td></tr>`).join('')}</tbody></table></div>`
       : `<div class="cempty"><p class="mute">Tìm hàng ở ô phía trên để thêm vào phiếu.</p></div>`;
@@ -31,6 +60,12 @@ export async function docEditor(m, cfg) {
       i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const all = $$('#ditems input[data-c]'); const n = all[all.indexOf(i) + 1]; i.onchange(); setTimeout(() => { const all2 = $$('#ditems input[data-c]'); const n2 = all2[all.indexOf(i) + 1]; if (n2) n2.focus(); else $('#dq').focus(); }, 0); void n; } };
     });
     $$('#ditems [data-x]').forEach(x => x.onclick = () => { D.items.splice(+x.dataset.x, 1); drawItems(); drawSide(); });
+    $$('#ditems .xin').forEach(i => i.onchange = () => {
+      const it = D.items[+i.dataset.k], f = i.dataset.f;
+      if (f === 'serials') { it.serials = serialsOf(i.value); it[cfg.cols[0].k] = it.serials.length; setTimeout(() => { drawItems(); drawSide(); }, 0); }
+      else { it.lot = { ...(it.lot || {}), [f]: i.value.trim() }; }
+    });
+    $$('#ditems .xpick').forEach(b => b.onclick = async () => { const it = D.items[+b.dataset.k]; const r = await pickSerials(it.p, it.serials || []); if (r) { it.serials = r; it[cfg.cols[0].k] = r.length; drawItems(); drawSide(); } });
   };
   const drawSide = () => { const el = $('#dside'); el.innerHTML = cfg.side(D); moneyInputs(el); cfg.bindSide(el, D, () => { drawItems(); drawSide(); }); };
   picker($('#dq'), { list: plist, text: p => p.name, keys: p => p.code + ' ' + p.barcode, sub: p => `${esc(p.code)} · tồn ${qtyF(p.stock)}${can('gia_von') ? ' · vốn ' + money(p.cost) : ''}`, openOnFocus: false,
@@ -114,6 +149,8 @@ async function productDetail(p, box, after) {
         ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
         ${p.family ? `<h3>Hàng cùng loại</h3>${table(S.products.filter(x => x.family === p.family), [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên', k: 'name' }, { t: 'Giá bán', n: 1, r: x => money(x.price) }, { t: 'Tồn kho', n: 1, r: x => qtyF(x.stock) }]).html}` : ''}
         ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
+      ...(p.kind === 'hang' && p.track_lot ? [['lots', 'Lô - Hạn sử dụng', async el => { const { lotsHtml } = await import('./extra.js'); el.innerHTML = await lotsHtml(p); }]] : []),
+      ...(p.kind === 'hang' && p.track_serial ? [['serials', 'Serial/IMEI', async el => { const { serialsHtml } = await import('./extra.js'); el.innerHTML = await serialsHtml(p); }]] : []),
       ...(p.kind === 'hang' && S.multi ? [['bstock', 'Tồn kho chi nhánh', async el => { const { branchStockHtml } = await import('./branch.js'); el.innerHTML = await branchStockHtml(p); }]] : []),
       ...(p.kind === 'hang' ? [['moves', 'Thẻ kho', async el => {
         let qm = sb.from('bh_moves').select('*').eq('product_id', p.id); if (S.multi) qm = qm.eq('branch_id', S.branch);
@@ -166,7 +203,7 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
       ${kind === 'hang' ? `<label class="f"><span>${isNew ? 'Tồn kho ban đầu' : 'Tồn kho'}</span><input name="stock" value="${qtyF(p.stock)}" inputmode="decimal" ${isNew ? '' : 'readonly'}>${isNew ? '' : '<small class="mute">Đổi tồn bằng Nhập hàng, Kiểm kho, Xuất hủy</small>'}</label>
       <label class="f"><span>Định mức tồn ít nhất</span><input name="min" value="${qtyF(p.min_stock)}" inputmode="decimal"></label>
       <label class="f"><span>Vị trí</span><input name="loc" list="locl" value="${esc(p.location)}" placeholder="vd: Kệ A1"><datalist id="locl">${[...new Set(S.products.map(x => x.location).filter(Boolean))].map(l => `<option value="${esc(l)}">`).join('')}</datalist></label>` : ''}
-      <div class="span2 chks"><label class="chk"><input type="checkbox" name="direct" ${p.sell_direct ? 'checked' : ''}> Bán trực tiếp</label><label class="chk"><input type="checkbox" name="online" ${p.online ? 'checked' : ''}> Bán trên website</label>${kind === 'hang' ? `<label class="chk"><input type="checkbox" name="track" ${p.track_stock ? 'checked' : ''}> Theo dõi tồn kho</label>` : ''}</div>
+      <div class="span2 chks"><label class="chk"><input type="checkbox" name="direct" ${p.sell_direct ? 'checked' : ''}> Bán trực tiếp</label><label class="chk"><input type="checkbox" name="online" ${p.online ? 'checked' : ''}> Bán trên website</label>${kind === 'hang' ? `<label class="chk"><input type="checkbox" name="track" ${p.track_stock ? 'checked' : ''}> Theo dõi tồn kho</label><label class="chk"><input type="checkbox" name="lot" ${p.track_lot ? 'checked' : ''}> Quản lý theo lô, hạn sử dụng</label><label class="chk"><input type="checkbox" name="serial" ${p.track_serial ? 'checked' : ''}> Quản lý Serial/IMEI</label>` : ''}</div>
     </div></div></div>
     ${kind === 'combo' ? `<div class="fpane" data-t="combo" hidden><p class="mute small">Khi bán combo, kho sẽ trừ các hàng thành phần.</p><div class="srch">${icon('search')}<input id="cbq" placeholder="Tìm hàng thành phần"></div><div id="cbl"></div></div>` : ''}
     ${kind === 'hang' ? `<div class="fpane" data-t="units" hidden><p class="mute small">Vd: đơn vị cơ bản là “lon”, thêm “thùng” = 24 lon. Khi bán theo thùng, kho tự trừ 24 lon.</p><div id="unl"></div><button type="button" class="btn ol" id="unadd">+ Thêm đơn vị</button></div>` : ''}
@@ -223,7 +260,8 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
     busy(btn, true);
     try {
       const row = { kind, barcode: g('barcode').trim(), name: g('name').trim(), unit: g('unit').trim(), price: parseMoney(g('price')), note: (g('note') || '').trim(), category_id: await catId(g('cat')), image, sell_direct: f.elements.direct.checked, online: f.elements.online.checked };
-      if (kind === 'hang') { row.min_stock = parseQty(g('min')); row.location = g('loc').trim(); row.track_stock = f.elements.track.checked; } else row.track_stock = false;
+      if (kind === 'hang') { row.min_stock = parseQty(g('min')); row.location = g('loc').trim(); row.track_stock = f.elements.track.checked; row.track_lot = row.track_stock && f.elements.lot.checked; row.track_serial = row.track_stock && f.elements.serial.checked;
+        if (row.track_serial && isNew && parseQty(g('stock')) > 0) throw new Error('Hàng quản lý Serial/IMEI: để tồn ban đầu = 0, rồi nhập hàng qua phiếu Nhập hàng để ghi từng Serial.'); } else { row.track_stock = false; row.track_lot = false; row.track_serial = false; }
       if (g('code').trim()) row.code = g('code').trim().toUpperCase();
       if (gv && kind !== 'combo') row.cost = parseMoney(g('cost'));
       if (row.barcode && S.products.some(x => x.barcode === row.barcode && x.id !== p.id)) throw new Error('Mã vạch này đã dùng cho hàng khác');

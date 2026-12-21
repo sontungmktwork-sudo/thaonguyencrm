@@ -155,8 +155,10 @@ export async function pageLoyalty(m) {
       <label class="chk"><input type="checkbox" name="noearn" ${cur.no_earn_when_redeem ? 'checked' : ''}> Không tích điểm cho hóa đơn có đổi điểm</label>
       <p class="mute small">Vd: tích 1 điểm cho mỗi 10,000đ, 1 điểm đổi 1,000đ → khách mua 500,000đ được 50 điểm, đổi được 50,000đ cho lần sau. Khi trả hàng hoặc hủy hóa đơn, điểm được trừ lại.</p>
       <div class="mfoot"><button class="btn pri">Lưu</button></div></form>
+    <div id="tierbox"></div>
     <div class="card flush"><div class="chead pad"><h2>Khách có điểm nhiều nhất</h2></div>${table(top, [{ t: 'Mã', k: 'code' }, { t: 'Khách hàng', k: 'name' }, { t: 'Điện thoại', k: 'phone' }, { t: 'Điểm hiện tại', n: 1, r: c => `<b>${qtyF(c.points)}</b>` }], { empty: 'Chưa có khách nào có điểm' }).html}</div></div>`;
   moneyInputs(m);
+  import('./extra.js').then(x => x.tierSettings($('#tierbox'))).catch(fail);
   $('#lf').onsubmit = async e => { e.preventDefault(); const f = e.target; try { ok(await sb.from('bh_settings').upsert({ key: 'loyalty', value: { enabled: f.elements.en.checked, earn_per: parseMoney(f.elements.earn.value) || 10000, redeem_value: parseMoney(f.elements.redeem.value) || 0, min_redeem: parseInt(f.elements.min.value) || 0, no_earn_when_redeem: f.elements.noearn.checked } })); toast('Đã lưu thiết lập tích điểm'); } catch (er) { fail(er); } };
 }
 export function adjustPoints(c, after) {

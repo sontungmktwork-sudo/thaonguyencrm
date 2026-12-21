@@ -9,6 +9,7 @@ import { pageStaff, pageShifts, pageTimesheet, pagePayroll, clockBox, pageSchedu
 import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } from './online.js';
 import { pageInputInvoices, pageServices } from './buy.js';
 import { pageTransfers, branchSwitcher, bindBranchSwitcher } from './branch.js';
+import { pageExpiry, pageSerials, daysTo } from './extra.js';
 import { pagePromotions, pageVouchers, pageLoyalty, pagePurchaseOrders, pageAudit } from './promo.js';
 import { pageReport, pageSettings } from './report.js';
 
@@ -17,7 +18,7 @@ const yes = () => true;
 // Menu ngang: [khóa, nhãn, quyền, các cột [tiêu đề cột, [[trang, nhãn, quyền]]]]
 const MENU = [
   ['tongquan', 'Tổng quan', yes],
-  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['chuyenhang', 'Chuyển hàng', () => can('hang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
+  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')], ['serial', 'Serial/IMEI', () => can('hang') || can('ban')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['hansudung', 'Hạn sử dụng', () => can('hang')], ['chuyenhang', 'Chuyển hàng', () => can('hang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
   ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['Nhà cung cấp', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['hoadondauvao', 'Hóa đơn đầu vào', () => can('nhap')]]], ['Mua hàng', [['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]], ['Mua dịch vụ', [['muadichvu', 'Mua dịch vụ', () => can('nhap')]]]]],
   ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Giao hàng', [['vandon', 'Vận đơn', yes], ['quanlygiaohang', 'Quản lý giao hàng', yes], ['doitacgiaohang', 'Đối tác giao hàng', yes]]]]],
   ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Ưu đãi', [['khuyenmai', 'Khuyến mại', isAdmin], ['voucher', 'Voucher', isAdmin], ['tichdiem', 'Tích điểm', isAdmin]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
@@ -29,7 +30,7 @@ const MENU = [
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -116,14 +117,15 @@ function shell() {
 }
 async function notifications(show) {
   try {
-    const [on, low, cod] = await Promise.all([sb.from('bh_orders').select('id,code,customer_name,total,created_at').eq('source', 'online').eq('status', 'tam').order('created_at', { ascending: false }).limit(20).then(ok),
+    const [on, low, cod, exp] = await Promise.all([sb.from('bh_orders').select('id,code,customer_name,total,created_at').eq('source', 'online').eq('status', 'tam').order('created_at', { ascending: false }).limit(20).then(ok),
       ensure('p').then(() => S.products.filter(p => p.active && p.track_stock && p.kind === 'hang' && p.stock <= p.min_stock)),
-      sb.from('bh_invoices').select('id').eq('status', 'done').eq('cod_collected', false).gt('cod', 0).eq('delivery_status', 'thanh_cong').limit(100).then(ok).catch(() => [])]);
-    const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
+      sb.from('bh_invoices').select('id').eq('status', 'done').eq('cod_collected', false).gt('cod', 0).eq('delivery_status', 'thanh_cong').limit(100).then(ok).catch(() => []),
+      (S.branch ? sb.from('bh_lots').select('id,expiry').gt('stock', 0).eq('branch_id', S.branch) : sb.from('bh_lots').select('id,expiry').gt('stock', 0)).not('expiry', 'is', null).limit(2000).then(ok).then(l => l.filter(x => daysTo(x.expiry) <= 30)).catch(() => [])]);
+    const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0) + (exp.length ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
     if (!show) return;
     const sh = openModal(`${modalHead('Thông báo')}<div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
       ${low.length ? `<a href="#/hanghoa?f=low" class="noti">${icon('box')}<div><b>${low.length} hàng dưới định mức tồn</b><span>${esc(low.slice(0, 4).map(p => p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
-      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${n ? '' : '<p class="mute center-t">Không có thông báo mới.</p>'}</div>`);
+      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${n ? '' : '<p class="mute center-t">Không có thông báo mới.</p>'}</div>`);
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
   } catch (e) { if (show) fail(e); }
 }

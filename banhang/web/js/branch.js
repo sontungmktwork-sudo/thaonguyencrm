@@ -32,7 +32,7 @@ export async function pageTransfers(m, qs) {
       const canRecv = r.status === 'dang_chuyen' && r.to_branch === S.branch, mine = r.from_branch === S.branch;
       box.innerHTML = `<div class="dtitle">${esc(r.code)} ${badge(...TST[r.status])}</div>
         ${kvGrid([['Từ chi nhánh', esc(branchName(r.from_branch))], ['Tới chi nhánh', esc(branchName(r.to_branch))], ['Người tạo', esc(nameOf(r.staff))], ['Ngày tạo', dt(r.created_at)], r.sent_at && ['Ngày chuyển', dt(r.sent_at)], r.recv_at && ['Người nhận', esc(nameOf(r.recv_staff)) + ' · ' + dt(r.recv_at)]])}
-        ${table(r.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'SL chuyển', n: 1, r: i => qtyF(i.qty) }, r.status === 'da_nhan' && { t: 'SL nhận', n: 1, r: i => `${qtyF(i.recv)}${+i.recv !== +i.qty ? ` <span class="red">(lệch ${qtyF(i.recv - i.qty)})</span>` : ''}` }, gv && { t: 'Giá trị', n: 1, r: i => money(Math.round(i.qty * i.cost)) }].filter(Boolean)).html}
+        ${table(r.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', r: i => `${esc(i.name)}${i.serials && i.serials.length ? `<div class="mute small">Serial: ${esc(i.serials.join(', '))}</div>` : ''}` }, { t: 'SL chuyển', n: 1, r: i => qtyF(i.qty) }, r.status === 'da_nhan' && { t: 'SL nhận', n: 1, r: i => `${qtyF(i.recv)}${+i.recv !== +i.qty ? ` <span class="red">(lệch ${qtyF(i.recv - i.qty)})</span>` : ''}` }, gv && { t: 'Giá trị', n: 1, r: i => money(Math.round(i.qty * i.cost)) }].filter(Boolean)).html}
         ${r.note ? `<p class="note">Ghi chú: ${esc(r.note)}</p>` : ''}${r.recv_note ? `<p class="note">Ghi chú nhận: ${esc(r.recv_note)}</p>` : ''}
         <div class="dact">${r.status === 'tam' && mine ? '<button class="btn" id="tedit">Mở phiếu</button><button class="btn pri" id="tsend">Chuyển hàng</button>' : ''}${canRecv ? '<button class="btn pri" id="trecv">Nhận hàng</button>' : ''}
           ${(r.status === 'tam' && mine) || (r.status === 'dang_chuyen' && (mine || isAdmin())) ? '<button class="btn danger ghost" id="tx">Hủy phiếu</button>' : ''}</div>`;
@@ -66,11 +66,11 @@ async function transferEditor(m) {
   const ed = CH.edit; CH.edit = null;
   const others = S.branches.filter(b => b.active && b.id !== S.branch);
   const init = { items: [], to: others[0] && others[0].id, note: '' };
-  if (ed) { init.id = ed.id; init.to = ed.to_branch; init.note = ed.note; init.items = ed.items.map(i => ({ p: S.products.find(p => p.id === i.product_id), qty: +i.qty })).filter(i => i.p); }
+  if (ed) { init.id = ed.id; init.to = ed.to_branch; init.note = ed.note; init.items = ed.items.map(i => ({ p: S.products.find(p => p.id === i.product_id), qty: +i.qty, serials: i.serials || [] })).filter(i => i.p); }
   const gv = can('gia_von');
   docEditor(m, {
     title: ed ? 'Sửa phiếu chuyển ' + esc(ed.code) : 'Chuyển hàng', back: '#/chuyenhang', init, filterP: p => p.track_stock && p.kind === 'hang',
-    cols: [{ k: 'qty', t: 'SL chuyển', type: 'qty' }], line: gv ? it => it.p.cost * it.qty : null,
+    cols: [{ k: 'qty', t: 'SL chuyển', type: 'qty' }], line: gv ? it => it.p.cost * it.qty : null, extra: { serial: 'pick' },
     side: D => `<h2>Phiếu chuyển hàng</h2>
       ${kvGrid([['Từ chi nhánh', esc(branchName(S.branch))], ['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL chuyển', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], gv && ['Giá trị chuyển', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * i.qty), 0))]])}
       <label class="f"><span>Tới chi nhánh</span><select id="tto">${others.map(b => `<option value="${b.id}"${D.to === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
@@ -82,7 +82,7 @@ async function transferEditor(m) {
       const go = send => async e => {
         busy(e.target, true);
         try {
-          const r = await rpc('bh_transfer_save', { p: { id: D.id, to_branch: +$('#tto', el).value, note: $('#tn', el).value, send, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty })) } });
+          const r = await rpc('bh_transfer_save', { p: { id: D.id, to_branch: +$('#tto', el).value, note: $('#tn', el).value, send, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, serials: i.serials })) } });
           toast(send ? `Đã chuyển hàng – phiếu ${r.code}` : `Đã lưu tạm phiếu ${r.code}`); S.loaded.p = 0; location.hash = '#/chuyenhang';
         } catch (er) { $('#terr', el).textContent = er.message; busy(e.target, false); }
       };
