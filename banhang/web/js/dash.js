@@ -1,61 +1,74 @@
 // Tổng quan (kiểu KiotViet) + Sổ quỹ
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, can, METHODS, FUNDS, printHtml, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, shortD, barChart, exportXlsx, busy, badge, icon, listPage, kvGrid, TIME_FILTER, startOf, endOf, short } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, can, METHODS, FUNDS, printHtml, range, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, shortD, barChart, exportXlsx, busy, badge, icon, listPage, kvGrid, TIME_FILTER, startOf, endOf, short } from './core.js';
 import { noPerm } from './goods.js';
+import { ensure, match } from './core.js';
 
-const D = { mode: 'd30', by: 'day', top: 'rev' };
+const D = { chart: 'month', by: 'day', topP: 'month', topBy: 'rev', custP: 'month' };
+const PERIODS = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7d', '7 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước']];
+const RC = {};
+const rep = async k => { if (!RC[k] || Date.now() - RC[k].t > 60e3) { const [f, t] = range(k); RC[k] = { t: Date.now(), p: Promise.all([rpc('bh_report', { p_from: f, p_to: t }), rpc('bh_report_tx', { p_from: f, p_to: t })]) }; } return RC[k].p; };
+export const ago = v => { const s = (Date.now() - new Date(v)) / 1000; if (s < 60) return 'vừa xong'; if (s < 3600) return Math.floor(s / 60) + ' phút trước'; if (s < 86400) return Math.floor(s / 3600) + ' giờ trước'; const d = Math.floor(s / 86400); if (d < 30) return d + ' ngày trước'; if (d < 365) return Math.floor(d / 30) === 1 ? 'một tháng trước' : Math.floor(d / 30) + ' tháng trước'; return Math.floor(d / 365) + ' năm trước'; };
+const psel = (id, v) => `<select id="${id}" class="sm">${PERIODS.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+const nodata = () => `<div class="emptyst sm"><div class="eic">${icon('inbox')}</div><span>Chưa có dữ liệu</span></div>`;
 export async function pageDashboard(m) {
   if (!can('baocao')) {
     m.innerHTML = `<div class="page"><div class="card center-t hero"><h2>Xin chào, ${esc(S.me.name)}</h2><p>Chúc bạn một ca bán hàng thuận lợi.</p><a class="btn pri xl" href="#/banhang">${icon('cart')} Bán hàng</a></div></div>`;
     return;
   }
-  m.innerHTML = `<div class="page dash"><div class="dgrid"><div class="dmain" id="dmain"><div class="center"><div class="spin"></div></div></div><aside class="dside card" id="dside"></aside></div></div>`;
+  m.innerHTML = `<div class="page dash"><div class="dgrid"><div class="dmain" id="dmain"><div class="center"><div class="spin"></div></div></div><aside class="dside" id="dside"></aside></div></div>`;
   let d;
-  try { d = await rpc('bh_dashboard', { p_days: 60 }); } catch (e) { $('#dmain').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-  const t = d.today, net = t.revenue - t.returns;
-  const pct = d.yesterday.revenue ? Math.round((net - d.yesterday.revenue) / Math.abs(d.yesterday.revenue) * 100) : null;
+  try { d = await rpc('bh_dashboard', { p_days: 1 }); } catch (e) { $('#dmain').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  const t = d.today, pct = d.yesterday.revenue ? Math.round((t.revenue - t.returns - d.yesterday.revenue) / Math.abs(d.yesterday.revenue) * 100) : null;
   $('#dmain').innerHTML = `
-    <section class="card"><h2 class="cap">Kết quả bán hàng hôm nay</h2>
-      <div class="kres">
-        <div class="kr"><span class="kri blue">${icon('receipt')}</span><div><small>${t.count} Hóa đơn</small><b>${money(t.revenue)}</b><span class="mute small">Doanh thu</span></div></div>
-        <div class="kr"><span class="kri amber">${icon('undo')}</span><div><small>${t.returnCount} phiếu</small><b>${money(t.returns)}</b><span class="mute small">Trả hàng</span></div></div>
-        <div class="kr"><span class="kri ${pct == null || pct >= 0 ? 'green' : 'red'}">${icon(pct == null || pct >= 0 ? 'up' : 'down')}</span><div><small>So với hôm qua</small><b class="${pct == null || pct >= 0 ? 'green' : 'red'}">${pct == null ? '—' : (pct >= 0 ? '+' : '') + pct + '%'}</b><span class="mute small">Hôm qua ${money(d.yesterday.revenue)}</span></div></div>
-        ${d.gv ? `<div class="kr"><span class="kri teal">${icon('wallet')}</span><div><small>Lợi nhuận gộp</small><b>${money(t.profit)}</b><span class="mute small">Doanh thu − giá vốn</span></div></div>` : ''}
-      </div></section>
-    <section class="card"><div class="chead"><h2 class="cap">Doanh thu thuần <span class="pri-t" id="dsum"></span></h2>
-      <div class="row"><div class="chips" id="dby"><button class="chip" data-b="day">Theo ngày</button><button class="chip" data-b="dow">Theo thứ</button></div><select id="dmode"><option value="h">Hôm nay</option><option value="d7">7 ngày qua</option><option value="month">Tháng này</option><option value="d30">30 ngày qua</option></select></div></div>
-      <div id="dchart"></div><details class="tblv"><summary>Xem dạng bảng</summary><div id="dtbl"></div></details></section>
-    <section class="card"><div class="chead"><h2 class="cap">Top 10 hàng bán chạy <span class="mute">30 ngày qua</span></h2><select id="dtop"><option value="rev">Theo doanh thu thuần</option><option value="qty">Theo số lượng</option></select></div><div id="dtopc"></div></section>`;
-  $('#dside').innerHTML = `<h2 class="cap">Các hoạt động gần đây</h2>${d.recent.length ? `<div class="acts">${d.recent.map(a => `<div class="act"><span class="aic ${a.k}">${icon(a.k === 'ban' ? 'cart' : a.k === 'tra' ? 'undo' : 'truck')}</span><div><a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}"><b>${esc(nameOf(a.staff))}</b></a> vừa ${a.k === 'ban' ? 'bán đơn hàng' : a.k === 'tra' ? 'nhận trả hàng' : 'nhập hàng'} với giá trị <b>${money(a.total)}</b><div class="mute small">${dt(a.t)} · ${esc(a.code)}</div></div></div>`).join('')}</div>` : '<p class="mute">Chưa có hoạt động.</p>'}
-    <h2 class="cap mt">Cần chú ý</h2><div class="mini">
-      <a class="mrow" href="#/hanghoa?f=low"><span>Hàng dưới định mức tồn</span><b class="${d.lowCount ? 'red' : ''}">${d.lowCount}</b></a>
-      <a class="mrow" href="#/khachhang"><span>Khách đang nợ</span><b class="amber">${money(d.receivable)}</b></a>
-      <a class="mrow" href="#/nhacungcap"><span>Nợ nhà cung cấp</span><b class="red">${money(d.payable)}</b></a>
-      ${d.cash ? Object.entries(METHODS).map(([k, l]) => `<a class="mrow" href="#/soquy"><span>Quỹ ${l.toLowerCase()}</span><b>${money((d.cash || {})[k] || 0)}</b></a>`).join('') : ''}</div>`;
+    <section class="card"><h2 class="dh">Kết quả bán hàng hôm nay</h2><div class="kres">
+      <div class="kr"><span class="kri blue">${icon('receipt')}</span><div><small>${t.count} Hóa đơn</small><b>${money(t.revenue)}</b><span class="mute small">Doanh thu${pct != null ? ` · <span class="${pct >= 0 ? 'green' : 'red'}">${pct >= 0 ? '↑' : '↓'} ${Math.abs(pct)}%</span> so với hôm qua` : ''}</span></div></div>
+      <div class="kr"><span class="kri amber">${icon('undo')}</span><div><small>${t.returnCount} phiếu</small><b>${money(t.returns)}</b><span class="mute small">Trả hàng</span></div></div>
+      ${d.gv ? `<div class="kr"><span class="kri teal">${icon('wallet')}</span><div><small>Lợi nhuận gộp</small><b>${money(t.profit)}</b><span class="mute small">Doanh thu − giá vốn</span></div></div>` : ''}
+      <div class="kr"><span class="kri green">${icon('users')}</span><div><small>Khách quen</small><b>${t.customers}</b><span class="mute small">Khách có tên mua hôm nay</span></div></div></div></section>
+    <section class="card"><div class="chead"><h2 class="dh">Doanh thu thuần <span class="pill-num" id="dsum">0</span></h2>${psel('dchp', D.chart)}</div>
+      <div class="tabs sm" id="dby"><button class="tab" data-b="day">Theo ngày</button><button class="tab" data-b="hour">Theo giờ</button><button class="tab" data-b="dow">Theo thứ</button></div><div id="dchart"></div></section>
+    <div class="grid2"><section class="card"><div class="chead"><h2 class="dh">Top 10 hàng bán chạy</h2><div class="row"><select id="dtb" class="sm"><option value="rev"${D.topBy === 'rev' ? ' selected' : ''}>Theo doanh thu thuần</option><option value="qty"${D.topBy === 'qty' ? ' selected' : ''}>Theo số lượng</option></select>${psel('dtp', D.topP)}</div></div><div id="dtop"></div></section>
+      <section class="card"><div class="chead"><h2 class="dh">Top 10 khách mua nhiều nhất</h2>${psel('dcp', D.custP)}</div><div id="dcus"></div></section></div>
+    <div id="dstaff"></div>`;
+  const on = d.lowCount, online = await sb.from('bh_orders').select('id', { count: 'exact', head: true }).eq('source', 'online').eq('status', 'tam').then(r => r.count || 0).catch(() => 0);
+  $('#dside').innerHTML = `<div class="card scard"><a class="sc" href="#/caidat" data-tab="print"><span class="sci green">${icon('qr')}</span><div><b>Thanh toán</b><span>Cài đặt mã QR nhận chuyển khoản</span></div><span class="scch">${icon('chev')}</span></a>
+      <a class="sc" href="#/website"><span class="sci blue">${icon('cart')}</span><div><b>Website bán hàng</b><span>Nhận đơn online từ khách</span></div><span class="scch">${icon('chev')}</span></a></div>
+    <div class="card">${on || online ? `<div class="alert">${icon('bell')}<div>${online ? `<a href="#/dathang">Có <b>${online}</b> đơn đặt online mới cần xử lý.</a>` : ''}${on ? `<a href="#/hanghoa?f=low">Có <b>${on}</b> hàng dưới định mức tồn cần nhập thêm.</a>` : ''}</div></div>` : ''}
+      <h2 class="dh">Hoạt động gần đây</h2>${d.recent.length ? `<div class="tl">${d.recent.map(a => `<div class="tli"><span class="tld ${a.k}">${icon(a.k === 'ban' ? 'cart' : a.k === 'tra' ? 'undo' : 'truck')}</span><div><a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${esc(nameOf(a.staff))}</a> vừa <a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${a.k === 'ban' ? 'bán đơn hàng' : a.k === 'tra' ? 'nhận trả hàng' : 'nhập hàng'}</a> với giá trị <b>${money(a.total)}</b><div class="mute small">${ago(a.t)}</div></div></div>`).join('')}</div>` : nodata()}</div>`;
+  $$('.sc[data-tab]').forEach(a => a.addEventListener('click', () => sessionStorage.setItem('tnbh-set-tab', a.dataset.tab)));
   const dows = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
-  const draw = () => {
-    $('#dmode').value = D.mode; $$('#dby .chip').forEach(b => b.classList.toggle('on', b.dataset.b === D.by)); $('#dby').hidden = D.mode === 'h';
+  const drawChart = async () => {
+    $$('#dby .tab').forEach(b => b.classList.toggle('on', b.dataset.b === D.by));
+    const el = $('#dchart'); if (!el) return;
+    const [R, TX] = await rep(D.chart), sales = TX.filter(x => x.k === 'ban' || x.k === 'tra');
+    $('#dsum').textContent = money(R.sum.net);
     let data;
-    if (D.mode === 'h') data = d.hours.filter(x => x.h >= 6 && x.h <= 23).map(x => ({ l: x.h + 'h', full: `${x.h}:00 – ${x.h}:59`, v: x.rev, sub: x.cnt + ' hóa đơn' }));
-    else {
-      const first = D.mode === 'month' ? new Date().toISOString().slice(0, 8) + '01' : null;
-      const src = D.mode === 'd7' ? d.days.slice(-7) : D.mode === 'month' ? d.days.filter(x => x.d >= first) : d.days.slice(-30);
-      if (D.by === 'dow') { const agg = dows.map((l, i) => ({ l, full: l, v: 0, c: 0 })); src.forEach(x => { const i = (new Date(x.d + 'T00:00:00').getDay() + 6) % 7; agg[i].v += x.rev; agg[i].c += x.cnt; }); data = agg.map(a => ({ ...a, sub: a.c + ' hóa đơn' })); }
-      else data = src.map(x => ({ l: shortD(x.d), full: 'Ngày ' + shortD(x.d), v: x.rev, sub: x.cnt + ' hóa đơn' }));
-    }
-    $('#dsum').textContent = money(data.reduce((s, x) => s + x.v, 0));
-    barChart($('#dchart'), data, { h: 260 });
-    $('#dtbl').innerHTML = `<div class="tw"><table class="dt"><thead><tr><th>Thời gian</th><th class="n">Hóa đơn</th><th class="n">Doanh thu thuần</th></tr></thead><tbody>${data.map(x => `<tr><td>${esc(x.full)}</td><td class="n">${esc(x.sub.split(' ')[0])}</td><td class="n">${money(x.v)}</td></tr>`).join('')}</tbody></table></div>`;
+    if (D.by === 'hour') { const h = Array(24).fill(0); sales.forEach(x => { h[new Date(x.t).getHours()] += x.rev; }); const lo = Math.min(...h.map((v, i) => v ? i : 24), 7), hi = Math.max(...h.map((v, i) => v ? i : 0), 21); data = h.slice(lo, hi + 1).map((v, i) => ({ l: (lo + i) + 'h', full: `${lo + i}:00 – ${lo + i}:59`, v })); }
+    else if (D.by === 'dow') { const w = Array(7).fill(0); sales.forEach(x => { w[(new Date(x.t).getDay() + 6) % 7] += x.rev; }); data = w.map((v, i) => ({ l: dows[i], full: dows[i], v })); }
+    else data = R.byDay.map(x => ({ l: shortD(x.d), full: 'Ngày ' + shortD(x.d), v: x.rev - x.ret, sub: x.cnt + ' hóa đơn' }));
+    if (!data.some(x => x.v)) { el.innerHTML = nodata(); el.classList.remove('chart'); return; }
+    barChart(el, data, { h: 260 });
   };
-  const drawTop = () => {
-    const rows = [...d.top].sort((a, b) => D.top === 'qty' ? b.qty - a.qty : b.rev - a.rev).slice(0, 10), key = D.top === 'qty' ? 'qty' : 'rev', max = Math.max(1, ...rows.map(r => r[key]));
-    $('#dtop').value = D.top;
-    $('#dtopc').innerHTML = rows.length ? `<div class="topb">${rows.map(r => `<div class="tb"><span class="tbl" title="${esc(r.name)}">${esc(r.name)}</span><div class="tbt"><i style="width:${Math.max(2, r[key] / max * 100)}%"></i></div><b>${key === 'qty' ? qtyF(r.qty) : short(r.rev)}</b></div>`).join('')}</div>` : '<p class="mute">Chưa có dữ liệu bán hàng.</p>';
+  const drawTop = async () => {
+    const [R] = await rep(D.topP), key = D.topBy === 'qty' ? 'qty' : 'rev';
+    const rows = [...R.byProduct].sort((a, b) => b[key] - a[key]).slice(0, 10);
+    $('#dtop').innerHTML = rows.length ? bars(rows.map(r => ({ l: r.name, v: +r[key] })), key === 'qty' ? qtyF : short) : nodata();
   };
-  $('#dmode').onchange = e => { D.mode = e.target.value; draw(); };
-  $$('#dby .chip').forEach(b => b.onclick = () => { D.by = b.dataset.b; draw(); });
-  $('#dtop').onchange = e => { D.top = e.target.value; drawTop(); };
-  draw(); drawTop();
-  const onResize = () => { if (!$('#dchart')) return window.removeEventListener('resize', onResize); clearTimeout(onResize.t); onResize.t = setTimeout(draw, 200); };
+  const drawCus = async () => { const [R] = await rep(D.custP); const rows = R.byCustomer.slice(0, 10); $('#dcus').innerHTML = rows.length ? bars(rows.map(r => ({ l: r.name, v: r.rev })), short) : nodata(); };
+  const drawStaff = async () => {
+    const el = $('#dstaff'); if (!el) return;
+    if (S.staff.filter(x => x.active).length <= 1) { el.innerHTML = `<div class="banner">${icon('user')}<div><b>Chưa có dữ liệu hiệu suất nhân viên</b><span>Thêm nhân viên để xem doanh thu và đánh giá hiệu quả làm việc</span></div><a class="btn ol" href="#/nhanvien">Thêm nhân viên</a></div>`; return; }
+    const [R] = await rep('month');
+    el.innerHTML = `<section class="card"><div class="chead"><h2 class="dh">Hiệu suất nhân viên <span class="mute small">tháng này</span></h2><a class="small" href="#/baocao?t=nhanvien">Xem báo cáo ›</a></div>${R.byStaff.length ? bars(R.byStaff.map(x => ({ l: x.name, v: x.rev, sub: x.cnt + ' hóa đơn' })), short) : nodata()}</section>`;
+  };
+  const bars = (rows, f) => { const max = Math.max(1, ...rows.map(r => r.v)); return `<div class="topb">${rows.map(r => `<div class="tb"><span class="tbl" title="${esc(r.l)}">${esc(r.l)}</span><div class="tbt"><i style="width:${Math.max(2, r.v / max * 100)}%"></i></div><b>${f(r.v)}</b></div>`).join('')}</div>`; };
+  $('#dchp').onchange = e => { D.chart = e.target.value; drawChart(); };
+  $$('#dby .tab').forEach(b => b.onclick = () => { D.by = b.dataset.b; drawChart(); });
+  $('#dtb').onchange = e => { D.topBy = e.target.value; drawTop(); };
+  $('#dtp').onchange = e => { D.topP = e.target.value; drawTop(); };
+  $('#dcp').onchange = e => { D.custP = e.target.value; drawCus(); };
+  await Promise.all([drawChart(), drawTop(), drawCus(), drawStaff()]).catch(fail);
+  const onResize = () => { if (!$('#dchart')) return window.removeEventListener('resize', onResize); clearTimeout(onResize.t); onResize.t = setTimeout(drawChart, 200); };
   window.addEventListener('resize', onResize);
 }
 
@@ -63,11 +76,13 @@ export async function pageDashboard(m) {
 const QV = {};
 const CATS = { thu: ['Thu khác', 'Góp vốn', 'Thu từ nhân viên', 'Bán phế liệu', 'Thu nhập khác'], chi: ['Tiền điện', 'Tiền nước', 'Tiền mặt bằng', 'Lương nhân viên', 'Chi phí vận chuyển', 'Mua đồ dùng', 'Chi phí marketing', 'Chi khác'] };
 const FUND_LABEL = { tien_mat: 'Sổ quỹ tiền mặt', ngan_hang: 'Sổ quỹ ngân hàng', vi: 'Sổ quỹ ví điện tử', '': 'Tổng quỹ' };
+const phoneOf = r => String(((r.partner_type === 'kh' ? S.customers : r.partner_type === 'ncc' ? S.suppliers : []).find(x => x.id === r.partner_id) || {}).phone || '').replace(/\D/g, '');
 const PT = { kh: 'Khách hàng', ncc: 'Nhà cung cấp', nv: 'Nhân viên', dtgh: 'Đối tác giao hàng', khac: 'Khác' };
 export async function pageCash(m) {
   if (!can('quy')) return noPerm(m);
   if (QV.fund === undefined) QV.fund = 'tien_mat';
   let open = 0, cats = [];
+  await ensure('c', 's');
   try { cats = [...new Set(ok(await sb.from('bh_cash').select('category').limit(5000)).map(x => x.category))].sort(); } catch (e) { /* bỏ qua */ }
   listPage(m, {
     title: FUND_LABEL[QV.fund], key: 'soquy', state: QV, placeholder: 'Theo mã phiếu',
@@ -77,7 +92,10 @@ export async function pageCash(m) {
       { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], options: [['done', 'Đã thanh toán'], ['cancelled', 'Đã hủy']] },
       { k: 'acc', t: 'Hạch toán kết quả kinh doanh', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Có'], ['0', 'Không']] },
       { k: 'by', t: 'Người tạo', type: 'select', def: '', options: [['', 'Chọn người tạo'], ...S.staff.map(x => [x.username, x.name])] },
-      { k: 'pt', t: 'Đối tượng nộp/nhận', type: 'select', def: '', options: [['', 'Chọn đối tượng'], ...Object.entries(PT)] }],
+      { k: 'nv', t: 'Nhân viên', type: 'select', def: '', options: [['', 'Chọn nhân viên'], ...S.staff.map(x => [x.name, x.name])] },
+      { k: 'pt', t: 'Người nộp/nhận', type: 'select', def: '', options: [['', 'Tất cả'], ...Object.entries(PT)] },
+      { k: 'pn', t: '', type: 'text', def: '', placeholder: 'Tên, mã người nộp/nhận' }, { k: 'pp', t: '', type: 'text', def: '', placeholder: 'Số điện thoại' },
+      { k: 'debt', t: 'Công nợ đối tác', type: 'checks', def: ['co', 'khong', 'none'], options: [['co', 'Tính vào công nợ'], ['khong', 'Không tính vào công nợ'], ['none', 'Không có công nợ']] }],
     actions: `<button class="btn ol" id="qthu">+ Phiếu thu</button><button class="btn ol" id="qchi">+ Phiếu chi</button><button class="btn ol" id="qx">${icon('download')} Xuất file</button>`,
     top: `<div class="card fundsum" id="qsum"></div>`,
     load: async st => {
@@ -90,7 +108,9 @@ export async function pageCash(m) {
       return rows;
     },
     keys: r => [r.code, r.category, r.partner_name, r.ref, r.note],
-    filter: (rows, st) => rows.filter(r => (!st.kind.length || st.kind.includes(r.kind)) && st.st.includes(r.status) && (!st.pt || r.partner_type === st.pt) && (!st.cat || r.category === st.cat) && (!st.by || r.staff === st.by) && (st.acc === '' || String(+r.accounting) === st.acc)),
+    filter: (rows, st) => rows.filter(r => (!st.kind.length || st.kind.includes(r.kind)) && st.st.includes(r.status) && (!st.pt || r.partner_type === st.pt) && (!st.cat || r.category === st.cat) && (!st.by || r.staff === st.by) && (st.acc === '' || String(+r.accounting) === st.acc)
+      && (!st.nv || (r.partner_type === 'nv' && r.partner_name === st.nv)) && (!st.pn || match(st.pn, r.partner_name)) && (!st.pp || phoneOf(r).includes(st.pp.replace(/\D/g, '')))
+      && st.debt.includes(['Thu nợ khách hàng', 'Trả nợ nhà cung cấp'].includes(r.category) ? 'co' : ['kh', 'ncc', 'dtgh'].includes(r.partner_type) ? 'khong' : 'none')),
     cols: () => [{ t: 'Mã phiếu', r: r => esc(r.code) }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Loại thu chi', r: r => esc(r.category) }, { t: 'Người nộp/nhận', r: r => esc(r.partner_name) }, { t: 'Phương thức', hide: 1, r: r => METHODS[r.method] || '' }, { t: 'Chứng từ', hide: 1, r: r => esc(r.ref) },
       { t: 'Giá trị', n: 1, r: r => `<span class="${r.status !== 'done' ? 'strike mute' : r.kind === 'thu' ? 'blue' : 'red'}">${r.kind === 'thu' ? '' : '-'}${money(r.amount)}</span>` }],
     empty: 'Không tìm thấy giao dịch nào phù hợp',

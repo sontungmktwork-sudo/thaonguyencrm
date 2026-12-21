@@ -6,7 +6,7 @@ import {
 } from './core.js';
 
 export const noPerm = m => { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem mục này</h2><p class="mute">Hãy nhờ chủ cửa hàng cấp quyền ở mục Nhân viên.</p></div></div>`; };
-export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy' };
+export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ' };
 
 // ---------- khung soạn phiếu có danh sách hàng (nhập hàng, trả hàng nhập, kiểm kho, xuất hủy) ----------
 // cfg: {title, back, cols:[{k,t,type:'qty'|'money'|'show', def:p=>v, show:it=>html}], line:it=>number, side:(D,redraw)=>html, bindSide:(el,D,redraw), allowAll, filterP}
@@ -375,19 +375,20 @@ function checkEditor(m) {
 }
 
 // ======================= XUẤT HỦY =======================
-const XH = {};
-export async function pageWriteoffs(m, qs) {
+const XH = {}, XNB = {};
+export async function pageWriteoffs(m, qs, kind = 'huy') {
   if (!can('hang')) return noPerm(m);
-  if (qs.get('new')) return writeoffEditor(m);
+  const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy';
+  if (qs.get('new')) return writeoffEditor(m, kind);
   const gv = can('gia_von');
   listPage(m, {
-    title: 'Xuất hủy', state: XH, placeholder: 'Theo mã phiếu, lý do',
+    title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy', key: 'xh' + kind, state: nb ? XNB : XH, placeholder: 'Theo mã phiếu, lý do',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] }],
-    actions: `<a class="btn pri" href="#/xuathuy?new=1">+ Xuất hủy</a>`,
-    load: async st => ok(await sb.from('bh_writeoffs').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000)),
+    actions: `<a class="btn ol" href="${route}?new=1">+ ${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'}</a>`,
+    load: async st => ok(await sb.from('bh_writeoffs').select('*').eq('kind', kind).gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000)),
     keys: w => [w.code, w.reason, w.note], filter: (rows, st) => rows.filter(r => st.st.includes(r.status)),
-    cols: () => [{ t: 'Mã xuất hủy', r: w => `<b>${esc(w.code)}</b>` }, { t: 'Thời gian', r: w => dt(w.created_at) }, { t: 'Lý do', r: w => esc(w.reason) }, { t: 'Số lượng hủy', n: 1, r: w => qtyF(w.items.reduce((s, i) => s + +i.qty, 0)) }, ...(gv ? [{ t: 'Giá trị hủy', n: 1, r: w => money(w.total_cost) }] : []), { t: 'Người tạo', r: w => esc(nameOf(w.staff)) }, { t: 'Trạng thái', r: w => stBadge(w.status) }],
-    empty: 'Chưa có phiếu xuất hủy',
+    cols: () => [{ t: nb ? 'Mã phiếu' : 'Mã xuất hủy', r: w => `<b>${esc(w.code)}</b>` }, { t: 'Thời gian', r: w => dt(w.created_at) }, { t: 'Lý do', r: w => esc(w.reason) }, { t: nb ? 'Số lượng xuất' : 'Số lượng hủy', n: 1, r: w => qtyF(w.items.reduce((s, i) => s + +i.qty, 0)) }, ...(gv ? [{ t: nb ? 'Giá trị xuất' : 'Giá trị hủy', n: 1, r: w => money(w.total_cost) }] : []), { t: 'Người tạo', r: w => esc(nameOf(w.staff)) }, { t: 'Trạng thái', r: w => stBadge(w.status) }],
+    empty: nb ? 'Ghi lại hàng lấy ra dùng trong cửa hàng (pha chế thử, dùng cho nhân viên…). Tồn kho sẽ bị trừ.' : 'Chưa có phiếu xuất hủy',
     detail: (w, box, reload) => {
       box.innerHTML = `<div class="dtitle">${esc(w.code)} <span class="mute">${dt(w.created_at)} · ${esc(nameOf(w.staff))}</span></div>${table(w.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'SL hủy', n: 1, r: i => qtyF(i.qty) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: i => money(i.cost) }, { t: 'Giá trị hủy', n: 1, r: i => money(i.cost * i.qty) }] : [])]).html}
         ${w.note ? `<p class="note">${esc(w.note)}</p>` : ''}${w.status === 'done' ? '<div class="dact"><button class="btn danger ghost" id="wx">Hủy phiếu</button></div>' : ''}`;
@@ -395,16 +396,17 @@ export async function pageWriteoffs(m, qs) {
     }
   });
 }
-function writeoffEditor(m) {
+function writeoffEditor(m, kind = 'huy') {
+  const nb = kind === 'noibo';
   docEditor(m, {
-    title: 'Xuất hủy hàng', back: '#/xuathuy', filterP: p => p.track_stock,
+    title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy hàng', back: nb ? '#/xuatnoibo' : '#/xuathuy', filterP: p => p.track_stock,
     cols: [{ k: 'qty', t: 'SL hủy', type: 'qty' }], line: can('gia_von') ? it => it.p.cost * it.qty : null,
-    side: D => `<h2>Phiếu xuất hủy</h2>${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], can('gia_von') && ['Tổng giá trị hủy', money(D.items.reduce((s, i) => s + i.p.cost * i.qty, 0))]])}
-      <label class="f"><span>Lý do</span><input id="wr" list="wrl" value="${esc(D.reason || '')}" placeholder="Hàng hỏng, hết hạn…"><datalist id="wrl"><option value="Hàng hỏng"><option value="Hết hạn sử dụng"><option value="Mất hàng"><option value="Dùng nội bộ"></datalist></label>
+    side: D => `<h2>${nb ? 'Phiếu xuất dùng nội bộ' : 'Phiếu xuất hủy'}</h2>${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], can('gia_von') && ['Tổng giá trị hủy', money(D.items.reduce((s, i) => s + i.p.cost * i.qty, 0))]])}
+      <label class="f"><span>Lý do</span><input id="wr" list="wrl" value="${esc(D.reason || '')}" placeholder="${nb ? 'Pha chế thử, dùng cho nhân viên…' : 'Hàng hỏng, hết hạn…'}"><datalist id="wrl">${(nb ? ['Pha chế thử', 'Dùng cho nhân viên', 'Dùng trưng bày', 'Tặng khách'] : ['Hàng hỏng', 'Hết hạn sử dụng', 'Mất hàng']).map(x => `<option value="${x}">`).join('')}</datalist></label>
       <label class="f"><span>Ghi chú</span><textarea id="wn" rows="2">${esc(D.note || '')}</textarea></label><p class="err" id="werr"></p><button class="btn pri xl wide" id="wok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button>`,
     bindSide: (el, D) => {
       $('#wr', el).onchange = e => { D.reason = e.target.value; }; $('#wn', el).onchange = e => { D.note = e.target.value; };
-      $('#wok', el).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_writeoff', { p: { items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã xuất hủy ' + r.code); await loadProducts(); location.hash = '#/xuathuy'; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); } };
+      $('#wok', el).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_writeoff', { p: { kind, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã tạo phiếu ' + r.code); await loadProducts(); location.hash = nb ? '#/xuatnoibo' : '#/xuathuy'; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); } };
     }
   });
 }
