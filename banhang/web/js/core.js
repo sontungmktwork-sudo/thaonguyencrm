@@ -28,10 +28,12 @@ const vnErr = m => {
   return m;
 };
 export const ok = r => { if (r.error) throw new Error(vnErr(r.error.message)); return r.data; };
-export const rpc = async (fn, args) => ok(await sb.rpc(fn, args));
+// Hàm báo cáo có thêm p_branch khi có nhiều chi nhánh (S.rb: chi nhánh đang xem báo cáo, null = tất cả)
+const BR_FNS = { bh_dashboard: 1, bh_report: 1, bh_report2: 1, bh_report_tx: 1, bh_sales_qty: 1, bh_commission_report: 1, bh_cash_sum: 1 };
+export const rpc = async (fn, args) => ok(await sb.rpc(fn, S.multi && BR_FNS[fn] && !(args && 'p_branch' in args) ? { ...(args || {}), p_branch: S.rb === undefined ? S.branch : S.rb } : args));
 
 // ---------------- trạng thái ----------------
-export const S = { me: null, staff: [], shop: {}, products: [], cats: [], customers: [], suppliers: [], loaded: {} };
+export const S = { branches: [], branch: null, multi: false, bstock: null, me: null, staff: [], shop: {}, products: [], cats: [], customers: [], suppliers: [], loaded: {} };
 export const ROLES = { owner: 'Chủ cửa hàng', admin: 'Quản lý', staff: 'Nhân viên' };
 export const PERMS = [
   ['ban', 'Bán hàng', true],
@@ -61,7 +63,26 @@ async function all(q) { // tải hết (vượt giới hạn 1000 dòng)
   for (;;) { const d = ok(await q().range(from, from + 999)); out = out.concat(d); if (d.length < 1000) break; from += 1000; }
   return out;
 }
-export async function loadProducts() { S.products = (await all(() => sb.from('bh_products').select('*').order('name'))).map(p => ({ ...p, kind: p.kind || 'hang', sell_direct: p.sell_direct !== false, online: p.online !== false })); S.loaded.p = 1; return S.products; }
+export async function loadProducts() {
+  const [ps, bs] = await Promise.all([all(() => sb.from('bh_products').select('*').order('name')), S.multi ? all(() => sb.from('bh_branch_stock').select('product_id,stock').eq('branch_id', S.branch)) : null]);
+  const bm = bs ? new Map(bs.map(x => [x.product_id, +x.stock])) : null;
+  S.products = ps.map(p => ({ ...p, kind: p.kind || 'hang', sell_direct: p.sell_direct !== false, online: p.online !== false, stockAll: p.stock, stock: bm ? (bm.get(p.id) || 0) : p.stock }));
+  S.loaded.p = 1; return S.products;
+}
+// Chi nhánh
+export async function loadBranches() {
+  S.branches = ok(await sb.from('bh_branches').select('*').order('id')) || [];
+  const act = S.branches.filter(b => b.active);
+  S.multi = act.length > 1;
+  const mine = S.me && S.me.branch_id && act.find(b => b.id === S.me.branch_id);
+  const allowed = act.filter(b => canBranch(b.id));
+  S.branch = mine && canBranch(mine.id) ? mine.id : (allowed[0] || act[0] || {}).id || null;
+  if (S.rb === undefined || (S.rb !== null && !act.some(b => b.id === S.rb))) S.rb = S.branch;
+  return S.branches;
+}
+export const canBranch = id => !S.me || S.me.role === 'owner' || !S.me.branches || S.me.branches.includes(id);
+export const branchName = id => (S.branches.find(b => b.id === id) || {}).name || '';
+export const myBranches = () => S.branches.filter(b => b.active && canBranch(b.id));
 export async function loadCats() { S.cats = ok(await sb.from('bh_categories').select('*').order('name')); return S.cats; }
 export async function loadCustomers() { S.customers = await all(() => sb.from('bh_customers').select('*').order('name')); S.loaded.c = 1; return S.customers; }
 export async function loadSuppliers() { S.suppliers = await all(() => sb.from('bh_suppliers').select('*').order('name')); S.loaded.s = 1; return S.suppliers; }
@@ -236,7 +257,7 @@ export function receiptHtml(inv, items) {
   const remain = inv.total - inv.paid;
   const qr = sh.printQr !== false && !inv.delivery && (inv.method === 'chuyen_khoan' || remain > 0) ? qrUrl(remain > 0 ? remain : inv.total, inv.code) : '';
   return `${sh.logo && sh.printLogo !== false ? `<img src="${imgUrl(sh.logo)}" alt="" style="max-width:90px;max-height:60px">` : ''}<h1>${esc(sh.name || 'Cửa hàng')}</h1>
-  ${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}${sh.header ? `<div class="c s">${esc(sh.header)}</div>` : ''}
+  ${(() => { const b = S.multi && S.branches.find(x => x.id === (inv.branch_id || S.branch)); return b ? `<div class="c s b">${esc(b.name)}</div>${b.address ? `<div class="c s">${esc(b.address)}</div>` : ''}${b.phone ? `<div class="c s">ĐT: ${esc(b.phone)}</div>` : ''}` : `${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}`; })()}${sh.header ? `<div class="c s">${esc(sh.header)}</div>` : ''}
   <div class="line"></div><div class="c b big">HÓA ĐƠN BÁN HÀNG</div>
   <div class="c s">Số: ${esc(inv.code)} – ${dt(inv.created_at)}</div>
   <div class="s">Khách: ${esc(inv.customer_name)}${inv.customer_phone ? ' – ' + esc(inv.customer_phone) : ''}</div>
@@ -365,6 +386,13 @@ function timePopover(btn, cur, cb) {
 export const emptyState = (t = 'Không tìm thấy kết quả', sub = '') => `<div class="emptyst"><div class="eic">${icon('inbox')}</div><b>${t}</b>${sub ? `<p>${sub}</p>` : ''}</div>`;
 export function listPage(m, cfg) {
   const st = cfg.state;
+  if (cfg.branch && S.multi) {
+    const bf = { k: '_br', t: 'Chi nhánh', type: 'checks', server: cfg.branch === 'server', def: [String(S.branch)], options: S.branches.filter(b => b.active || b.id === S.branch).map(b => [String(b.id), b.name]) };
+    if (st._brFor !== S.branch) { st._br = bf.def; st._brFor = S.branch; }
+    cfg = { ...cfg, filters: [bf, ...(cfg.filters || [])] };
+    const f0 = cfg.filter;
+    cfg.filter = (rows, s2) => { const l = f0 ? f0(rows, s2) : rows; return !s2._br || !s2._br.length ? l : l.filter(r => r.branch_id == null || s2._br.includes(String(r.branch_id))); };
+  }
   (cfg.filters || []).forEach(f => {
     if (f.type === 'time') { const t = tsOf(st, f.k); if (f.k === 'rk' ? !st.rk : !t._init) { t.rk = f.def || 'all'; [t.from, t.to] = range(t.rk); t._init = 1; } }
     else if (st[f.k] === undefined) st[f.k] = f.def;

@@ -6,7 +6,7 @@ import { ensure, match } from './core.js';
 const D = { chart: 'month', by: 'day', topP: 'month', topBy: 'rev', custP: 'month' };
 const PERIODS = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['7d', '7 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước']];
 const RC = {};
-const rep = async k => { if (!RC[k] || Date.now() - RC[k].t > 60e3) { const [f, t] = range(k); RC[k] = { t: Date.now(), p: Promise.all([rpc('bh_report', { p_from: f, p_to: t }), rpc('bh_report_tx', { p_from: f, p_to: t })]) }; } return RC[k].p; };
+const rep = async k0 => { const k = k0 + '|' + (S.multi ? S.rb : ''); if (!RC[k] || Date.now() - RC[k].t > 60e3) { const [f, t] = range(k0); RC[k] = { t: Date.now(), p: Promise.all([rpc('bh_report', { p_from: f, p_to: t }), rpc('bh_report_tx', { p_from: f, p_to: t })]) }; } return RC[k].p; };
 export const ago = v => { const s = (Date.now() - new Date(v)) / 1000; if (s < 60) return 'vừa xong'; if (s < 3600) return Math.floor(s / 60) + ' phút trước'; if (s < 86400) return Math.floor(s / 3600) + ' giờ trước'; const d = Math.floor(s / 86400); if (d < 30) return d + ' ngày trước'; if (d < 365) return Math.floor(d / 30) === 1 ? 'một tháng trước' : Math.floor(d / 30) + ' tháng trước'; return Math.floor(d / 365) + ' năm trước'; };
 const psel = (id, v) => `<select id="${id}" class="sm">${PERIODS.map(([k, l]) => `<option value="${k}"${v === k ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
 const nodata = () => `<div class="emptyst sm"><div class="eic">${icon('inbox')}</div><span>Chưa có dữ liệu</span></div>`;
@@ -20,7 +20,7 @@ export async function pageDashboard(m) {
   try { d = await rpc('bh_dashboard', { p_days: 1 }); } catch (e) { $('#dmain').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   const t = d.today, pct = d.yesterday.revenue ? Math.round((t.revenue - t.returns - d.yesterday.revenue) / Math.abs(d.yesterday.revenue) * 100) : null;
   $('#dmain').innerHTML = `
-    <section class="card"><h2 class="dh">Kết quả bán hàng hôm nay</h2><div class="kres">
+    <section class="card"><div class="chead"><h2 class="dh">Kết quả bán hàng hôm nay</h2>${S.multi ? `<select id="dbr" class="sm"><option value="">Tất cả chi nhánh</option>${S.branches.filter(b => b.active).map(b => `<option value="${b.id}"${S.rb === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : ''}</div><div class="kres">
       <div class="kr"><span class="kri blue">${icon('receipt')}</span><div><small>${t.count} Hóa đơn</small><b>${money(t.revenue)}</b><span class="mute small">Doanh thu${pct != null ? ` · <span class="${pct >= 0 ? 'green' : 'red'}">${pct >= 0 ? '↑' : '↓'} ${Math.abs(pct)}%</span> so với hôm qua` : ''}</span></div></div>
       <div class="kr"><span class="kri amber">${icon('undo')}</span><div><small>${t.returnCount} phiếu</small><b>${money(t.returns)}</b><span class="mute small">Trả hàng</span></div></div>
       ${d.gv ? `<div class="kr"><span class="kri teal">${icon('wallet')}</span><div><small>Lợi nhuận gộp</small><b>${money(t.profit)}</b><span class="mute small">Doanh thu − giá vốn</span></div></div>` : ''}
@@ -62,6 +62,7 @@ export async function pageDashboard(m) {
     el.innerHTML = `<section class="card"><div class="chead"><h2 class="dh">Hiệu suất nhân viên <span class="mute small">tháng này</span></h2><a class="small" href="#/baocao?t=nhanvien">Xem báo cáo ›</a></div>${R.byStaff.length ? bars(R.byStaff.map(x => ({ l: x.name, v: x.rev, sub: x.cnt + ' hóa đơn' })), short) : nodata()}</section>`;
   };
   const bars = (rows, f) => { const max = Math.max(1, ...rows.map(r => r.v)); return `<div class="topb">${rows.map(r => `<div class="tb"><span class="tbl" title="${esc(r.l)}">${esc(r.l)}</span><div class="tbt"><i style="width:${Math.max(2, r.v / max * 100)}%"></i></div><b>${f(r.v)}</b></div>`).join('')}</div>`; };
+  const dbr = $('#dbr'); if (dbr) dbr.onchange = e => { S.rb = e.target.value ? +e.target.value : null; pageDashboard(m); };
   $('#dchp').onchange = e => { D.chart = e.target.value; drawChart(); };
   $$('#dby .tab').forEach(b => b.onclick = () => { D.by = b.dataset.b; drawChart(); });
   $('#dtb').onchange = e => { D.topBy = e.target.value; drawTop(); };
@@ -84,7 +85,7 @@ export async function pageCash(m) {
   let open = 0, cats = [];
   await ensure('c', 's');
   try { cats = [...new Set(ok(await sb.from('bh_cash').select('category').limit(5000)).map(x => x.category))].sort(); } catch (e) { /* bỏ qua */ }
-  listPage(m, {
+  listPage(m, { branch: 'server',
     title: FUND_LABEL[QV.fund], key: 'soquy', state: QV, placeholder: 'Theo mã phiếu',
     filters: [{ k: 'fund', t: 'Quỹ tiền', type: 'radio', def: 'tien_mat', server: true, options: [['tien_mat', 'Tiền mặt'], ['ngan_hang', 'Ngân hàng'], ['vi', 'Ví điện tử'], ['', 'Tổng quỹ']] }, { ...TIME_FILTER, def: 'month' },
       { k: 'kind', t: 'Loại chứng từ', type: 'checks', def: [], options: [['thu', 'Phiếu thu'], ['chi', 'Phiếu chi']] },
@@ -102,7 +103,8 @@ export async function pageCash(m) {
       const ms = st.fund ? FUNDS[st.fund] : null;
       let q = sb.from('bh_cash').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(5000);
       if (ms) q = q.in('method', ms);
-      const sums = ms ? ms.map(x => rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: x })) : [rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: null })];
+      const bp = S.multi ? { p_branch: st._br && st._br.length === 1 ? +st._br[0] : null } : {};
+      const sums = ms ? ms.map(x => rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: x, ...bp })) : [rpc('bh_cash_sum', { p_before: startOf(st.from), p_method: null, ...bp })];
       const [rows, ...os] = await Promise.all([q.then(ok), ...sums]); open = os.reduce((s, x) => s + (x || 0), 0);
       const h = $('.lsh h1', m), h2 = $('.lmt', m); if (h) h.textContent = FUND_LABEL[st.fund]; if (h2) h2.textContent = FUND_LABEL[st.fund];
       return rows;

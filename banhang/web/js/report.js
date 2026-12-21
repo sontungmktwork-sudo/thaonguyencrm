@@ -1,5 +1,5 @@
 // Báo cáo (bộ lọc bên trái kiểu KiotViet) + Thiết lập cửa hàng, tài khoản
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName } from './core.js';
 
 const RV = { kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
 const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho']];
@@ -13,6 +13,7 @@ export async function pageReport(m, qs) {
   m.innerHTML = `<div class="lp"><aside class="lside"><div class="lsh"><h1 id="rh">Báo cáo</h1><button class="x lfclose">×</button></div><div class="fcard">
       <div class="fsec"><div class="fh"><h3>Kiểu hiển thị</h3></div><div class="pills" id="rview"><button class="pill${RV.view === 'table' ? ' on' : ''}" data-v="table">Báo cáo</button><button class="pill${RV.view === 'chart' ? ' on' : ''}" data-v="chart">Biểu đồ</button></div></div>
       <div class="fsec"><div class="fh"><h3>Mối quan tâm</h3></div><select id="rkind">${kinds.map(([k, l]) => `<option value="${k}"${RV.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      ${S.multi ? `<div class="fsec"><div class="fh"><h3>Chi nhánh</h3></div><select id="rbr"><option value="">Tất cả chi nhánh</option>${S.branches.map(b => `<option value="${b.id}"${S.rb === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
       <div class="fsec"><div class="fh"><h3>Thời gian</h3></div><select id="rtime">${TIMES.map(([k, l]) => `<option value="${k}"${RV.rk === k ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="fcus"${RV.rk === 'custom' ? '' : ' hidden'}><input type="date" class="ffrom" value="${RV.from}"><input type="date" class="fto" value="${RV.to}"></div></div>
       <div class="fsec"><div class="fh"><h3>Khách hàng</h3></div><input id="rcust" placeholder="Theo tên khách hàng" value="${esc(RV.cust)}"></div>
       <div class="fsec"><div class="fh"><h3>Nhân viên</h3></div><select id="rstaff"><option value="">Chọn nhân viên</option>${S.staff.map(x => `<option value="${x.username}"${RV.staff === x.username ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
@@ -23,6 +24,7 @@ export async function pageReport(m, qs) {
   $('.lfbtn', m).onclick = () => lp.classList.add('fopen'); $('.lfclose', m).onclick = () => lp.classList.remove('fopen'); $('.lov', m).onclick = () => lp.classList.remove('fopen');
   $$('#rview .pill', m).forEach(b => b.onclick = () => { RV.view = b.dataset.v; $$('#rview .pill', m).forEach(x => x.classList.toggle('on', x === b)); draw(); });
   $('#rkind', m).onchange = e => { RV.kind = e.target.value; draw(); };
+  const rbr = $('#rbr', m); if (rbr) rbr.onchange = e => { S.rb = e.target.value ? +e.target.value : null; load(); };
   $('#rtime', m).onchange = e => { RV.rk = e.target.value; $('.fcus', m).hidden = RV.rk !== 'custom'; if (RV.rk !== 'custom') { [RV.from, RV.to] = range(RV.rk); load(); } };
   $$('.ffrom,.fto', m).forEach(i => i.onchange = () => { RV.from = $('.ffrom', m).value || RV.from; RV.to = $('.fto', m).value || RV.to; if (RV.from > RV.to) [RV.from, RV.to] = [RV.to, RV.from]; load(); });
   $('#rcust', m).oninput = e => { RV.cust = e.target.value; draw(); };
@@ -35,7 +37,7 @@ export async function pageReport(m, qs) {
     $('#rbody').innerHTML = '<div class="center"><div class="spin"></div></div>';
     try {
       [R, R2, TXS, CASH] = await Promise.all([rpc('bh_report', { p_from: RV.from, p_to: RV.to }), rpc('bh_report2', { p_from: RV.from, p_to: RV.to }), rpc('bh_report_tx', { p_from: RV.from, p_to: RV.to }),
-        can('quy') ? sb.from('bh_cash').select('*').eq('status', 'done').gte('created_at', new Date(RV.from + 'T00:00:00').toISOString()).lt('created_at', new Date(new Date(RV.to + 'T00:00:00').getTime() + 864e5).toISOString()).order('created_at').limit(5000).then(ok) : []]);
+        can('quy') ? (S.multi && S.rb ? sb.from('bh_cash').select('*').eq('branch_id', S.rb) : sb.from('bh_cash').select('*')).eq('status', 'done').gte('created_at', new Date(RV.from + 'T00:00:00').toISOString()).lt('created_at', new Date(new Date(RV.to + 'T00:00:00').getTime() + 864e5).toISOString()).order('created_at').limit(5000).then(ok) : []]);
       draw();
     } catch (e) { $('#rbody').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   }
@@ -44,7 +46,7 @@ export async function pageReport(m, qs) {
     const s = R.sum, gv = R.gv, period = RV.from === RV.to ? RV.from.split('-').reverse().join('/') : `${RV.from.split('-').reverse().join('/')} – ${RV.to.split('-').reverse().join('/')}`;
     const kl = esc((KINDS.find(k => k[0] === RV.kind) || [])[1]);
     $('#rh').textContent = 'Báo cáo ' + kl.toLowerCase(); $('#rtitle').textContent = 'Báo cáo ' + kl.toLowerCase();
-    $('#rmeta').innerHTML = `<span>Ngày lập: ${new Date().toLocaleString('vi-VN')}</span><span>${esc(S.shop.name || '')}</span>`; $('#rperiod').textContent = (RV.from === RV.to ? 'Ngày ' : 'Từ ngày ') + period.replace(' – ', ' đến ngày ');
+    $('#rmeta').innerHTML = `<span>Ngày lập: ${new Date().toLocaleString('vi-VN')}</span><span>${esc(S.shop.name || '')}${S.multi ? ' – ' + esc(S.rb ? branchName(S.rb) : 'Tất cả chi nhánh') : ''}</span>`; $('#rperiod').textContent = (RV.from === RV.to ? 'Ngày ' : 'Từ ngày ') + period.replace(' – ', ' đến ngày ');
     const chart = RV.view === 'chart';
     let html = '', after = null; X = [];
     const card = (t, body) => `<div class="card"><h2 class="cap">${t}</h2>${body}</div>`;
@@ -117,7 +119,7 @@ const otherCost = R => (R.cashCat || []).filter(x => x.kind === 'chi' && !['Chi 
 const CV = { tab: 'shop' };
 export async function pageSettings(m) {
   const want = sessionStorage.getItem('tnbh-set-tab'); if (want) { CV.tab = want; sessionStorage.removeItem('tnbh-set-tab'); }
-  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
+  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['cn', 'Chi nhánh'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
   if (!tabs.find(t => t[0] === CV.tab)) CV.tab = 'me';
   m.innerHTML = `<div class="page"><div class="phead"><h1>Thiết lập</h1></div><div class="tabs">${tabs.map(([k, l]) => `<button class="tab${CV.tab === k ? ' on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="sbody"></div></div>`;
   $$('.tab', m).forEach(b => b.onclick = () => { CV.tab = b.dataset.t; pageSettings(m); });
@@ -132,6 +134,8 @@ export async function pageSettings(m) {
       <label class="f"><span>Chế độ bán mặc định</span><select name="mode">${[['nhanh', 'Bán nhanh'], ['thuong', 'Bán thường'], ['giao', 'Bán giao hàng']].map(([k, l]) => `<option value="${k}"${(sh.posMode || 'nhanh') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <div class="span2 mfoot"><button class="btn pri" id="shs">Lưu</button></div></form>`;
     $('#shf').onsubmit = e => { e.preventDefault(); const f = e.target; saveShop({ name: f.elements.name.value.trim(), address: f.elements.address.value.trim(), phone: f.elements.phone.value.trim(), allowNegative: f.elements.neg.checked, posMode: f.elements.mode.value }, $('#shs')); };
+  } else if (CV.tab === 'cn') {
+    const { branchSettings } = await import('./branch.js'); await branchSettings(b);
   } else if (CV.tab === 'sur') {
     const { surchargeSettings } = await import('./promo.js'); await surchargeSettings(b);
   } else if (CV.tab === 'print') {

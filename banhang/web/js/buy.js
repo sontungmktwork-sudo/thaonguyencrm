@@ -10,7 +10,7 @@ const HV = {};
 export async function pageInputInvoices(m) {
   if (!can('nhap')) return noPerm(m);
   await ensure('s');
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Hóa đơn đầu vào', key: 'hddv', state: HV, placeholder: 'Theo số hóa đơn, nhà cung cấp, mã số thuế',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'sup', t: 'Nhà cung cấp', type: 'select', def: '', options: [['', 'Chọn nhà cung cấp'], ...S.suppliers.map(x => [String(x.id), x.name])] }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], options: [['done', 'Đã ghi nhận'], ['cancelled', 'Đã hủy']] }],
     actions: `<button class="btn ol" id="iadd">+ Hóa đơn đầu vào</button><button class="btn ol" id="ix">${icon('download')} Xuất file</button>`,
@@ -59,7 +59,7 @@ const DV = {};
 export async function pageServices(m) {
   if (!can('nhap')) return noPerm(m);
   await ensure('s');
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Mua dịch vụ', key: 'muadichvu', state: DV, placeholder: 'Theo mã phiếu, nhà cung cấp, dịch vụ',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], options: [['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] }],
     actions: `<button class="btn ol" id="sadd">+ Mua dịch vụ</button>`,

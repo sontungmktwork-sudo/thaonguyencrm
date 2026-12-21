@@ -6,7 +6,7 @@ import {
 } from './core.js';
 
 export const noPerm = m => { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem mục này</h2><p class="mute">Hãy nhờ chủ cửa hàng cấp quyền ở mục Nhân viên.</p></div></div>`; };
-export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ' };
+export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
 
 // ---------- khung soạn phiếu có danh sách hàng (nhập hàng, trả hàng nhập, kiểm kho, xuất hủy) ----------
 // cfg: {title, back, cols:[{k,t,type:'qty'|'money'|'show', def:p=>v, show:it=>html}], line:it=>number, side:(D,redraw)=>html, bindSide:(el,D,redraw), allowAll, filterP}
@@ -114,8 +114,10 @@ async function productDetail(p, box, after) {
         ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
         ${p.family ? `<h3>Hàng cùng loại</h3>${table(S.products.filter(x => x.family === p.family), [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên', k: 'name' }, { t: 'Giá bán', n: 1, r: x => money(x.price) }, { t: 'Tồn kho', n: 1, r: x => qtyF(x.stock) }]).html}` : ''}
         ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
+      ...(p.kind === 'hang' && S.multi ? [['bstock', 'Tồn kho chi nhánh', async el => { const { branchStockHtml } = await import('./branch.js'); el.innerHTML = await branchStockHtml(p); }]] : []),
       ...(p.kind === 'hang' ? [['moves', 'Thẻ kho', async el => {
-        const mv = ok(await sb.from('bh_moves').select('*').eq('product_id', p.id).order('created_at', { ascending: false }).limit(300));
+        let qm = sb.from('bh_moves').select('*').eq('product_id', p.id); if (S.multi) qm = qm.eq('branch_id', S.branch);
+        const mv = ok(await qm.order('created_at', { ascending: false }).limit(300));
         el.innerHTML = table(mv, [{ t: 'Chứng từ', r: x => `<b>${esc(x.ref)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại giao dịch', r: x => esc(MOVE_KIND[x.kind] || x.kind) }, { t: 'Số lượng', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Tồn cuối', n: 1, r: x => qtyF(x.after) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }], { empty: 'Chưa có giao dịch kho' }).html;
       }]] : []),
       ['price', 'Bảng giá', async el => {
@@ -344,7 +346,7 @@ const KK = {};
 export async function pageChecks(m, qs) {
   if (!can('hang')) return noPerm(m);
   if (qs.get('new')) return checkEditor(m);
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Phiếu kiểm kho', state: KK, placeholder: 'Theo mã phiếu kiểm',
     filters: [{ ...TIME_FILTER, def: 'month' }],
     actions: `<a class="btn pri" href="#/kiemkho?new=1">+ Kiểm kho</a>`,
@@ -381,7 +383,7 @@ export async function pageWriteoffs(m, qs, kind = 'huy') {
   const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy';
   if (qs.get('new')) return writeoffEditor(m, kind);
   const gv = can('gia_von');
-  listPage(m, {
+  listPage(m, { branch: true,
     title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy', key: 'xh' + kind, state: nb ? XNB : XH, placeholder: 'Theo mã phiếu, lý do',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] }],
     actions: `<a class="btn ol" href="${route}?new=1">+ ${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'}</a>`,

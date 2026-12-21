@@ -188,7 +188,7 @@ export const PO_PRE = {};
 export async function pagePurchaseOrders(m, qs) {
   if (!can('nhap')) return noPerm(m);
   if (qs.get('new') || qs.get('edit')) return poEditor(m, qs.get('edit'));
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Đặt hàng nhập', key: 'dathangnhap', state: DN, placeholder: 'Theo mã phiếu, nhà cung cấp',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'tags', def: ['tam', 'da_dat'], options: Object.entries(POST).map(([k, v]) => [k, v[0]]) }],
     actions: `<a class="btn ol" href="#/dathangnhap?new=1">+ Đặt hàng nhập</a>`,

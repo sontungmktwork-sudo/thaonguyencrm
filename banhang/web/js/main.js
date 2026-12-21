@@ -1,5 +1,5 @@
 // Thảo Nguyên Bán Hàng – khung app: đăng nhập, menu ngang có menu xổ xuống (kiểu KiotViet), điều hướng
-import { sb, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loadStaff, loadShop, loadCats, ensure, icon, openModal, modalHead, closeModal } from './core.js';
+import { sb, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loadStaff, loadShop, loadCats, loadBranches, ensure, icon, openModal, modalHead, closeModal } from './core.js';
 import { renderPOS } from './pos.js';
 import { pageDashboard, pageCash } from './dash.js';
 import { pageProducts, pagePrices, pageChecks, pageWriteoffs } from './goods.js';
@@ -8,6 +8,7 @@ import { pagePartners, pageShippers, pageCustomerGroups, pageCare } from './part
 import { pageStaff, pageShifts, pageTimesheet, pagePayroll, clockBox, pageSchedule, pageCommission, pageStaffSettings } from './staff.js';
 import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } from './online.js';
 import { pageInputInvoices, pageServices } from './buy.js';
+import { pageTransfers, branchSwitcher, bindBranchSwitcher } from './branch.js';
 import { pagePromotions, pageVouchers, pageLoyalty, pagePurchaseOrders, pageAudit } from './promo.js';
 import { pageReport, pageSettings } from './report.js';
 
@@ -16,7 +17,7 @@ const yes = () => true;
 // Menu ngang: [khóa, nhãn, quyền, các cột [tiêu đề cột, [[trang, nhãn, quyền]]]]
 const MENU = [
   ['tongquan', 'Tổng quan', yes],
-  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
+  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['chuyenhang', 'Chuyển hàng', () => can('hang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
   ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['Nhà cung cấp', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['hoadondauvao', 'Hóa đơn đầu vào', () => can('nhap')]]], ['Mua hàng', [['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]], ['Mua dịch vụ', [['muadichvu', 'Mua dịch vụ', () => can('nhap')]]]]],
   ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Giao hàng', [['vandon', 'Vận đơn', yes], ['quanlygiaohang', 'Quản lý giao hàng', yes], ['doitacgiaohang', 'Đối tác giao hàng', yes]]]]],
   ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Ưu đãi', [['khuyenmai', 'Khuyến mại', isAdmin], ['voucher', 'Voucher', isAdmin], ['tichdiem', 'Tích điểm', isAdmin]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
@@ -28,7 +29,7 @@ const MENU = [
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -75,6 +76,8 @@ async function start() {
   if (!me || !me.active) { await sb.auth.signOut(); return showLogin(me ? 'Tài khoản đã bị khóa. Liên hệ chủ cửa hàng.' : 'Tài khoản này không thuộc phần mềm bán hàng.'); }
   S.me = me;
   await Promise.all([loadStaff(), loadShop(), loadCats()]);
+  await loadBranches().catch(() => {});
+  if (S.branch && S.me.branch_id !== S.branch) { sb.rpc('bh_set_branch', { p_id: S.branch }).then(() => { S.me.branch_id = S.branch; }); }
   document.title = S.shop.name || 'Thảo Nguyên Bán Hàng';
   shell(); boot.hidden = true; app.hidden = false;
   route();
@@ -83,7 +86,7 @@ async function start() {
 function shell() {
   const menu = MENU.filter(x => x[2]()).map(x => [x[0], x[1], x[2], (x[3] || []).map(([h, it]) => [h, it.filter(i => i[2]())]).filter(c => c[1].length)]).filter(x => !(MENU.find(y => y[0] === x[0])[3]) || x[3].length);
   app.innerHTML = `<header class="top"><a class="brand" href="#/tongquan"><img src="logo-mark.png" alt=""><b>${esc(S.shop.name || 'Thảo Nguyên Bán Hàng')}</b></a>
-      <div class="tright"><button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
+      <div class="tright">${branchSwitcher()}<button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
       <button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
       <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
         <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a>${isAdmin() ? `<a href="#/lichsu">${icon('clock')} Lịch sử thao tác</a>` : ''}<a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
@@ -102,6 +105,7 @@ function shell() {
   $('#tclock').onclick = () => clockBox().catch(fail);
   $('#thelp').onclick = () => openModal(`${modalHead('Hỗ trợ sử dụng')}<ul class="help"><li><b>Bán hàng:</b> bấm nút <b>Bán hàng</b> góc phải. Tìm hàng (F3), chọn khách (F4), thanh toán (F9).</li><li><b>Thêm hàng hóa:</b> Hàng hóa → Danh sách hàng hóa → <b>+ Tạo mới</b> hoặc <b>Import file</b> (có file mẫu).</li><li><b>Nhập hàng:</b> Mua hàng → Nhập hàng → <b>+ Nhập hàng</b>. Tồn kho và giá vốn tự cập nhật.</li><li><b>Bán giao hàng:</b> trong màn hình bán hàng chọn <b>Bán giao hàng</b>, theo dõi ở Đơn hàng → Vận đơn.</li><li><b>Nhân viên:</b> Nhân viên → Danh sách nhân viên → <b>+ Nhân viên</b>, chọn quyền cho từng người.</li><li><b>Website bán hàng:</b> Bán online → Website bán hàng → bật “Mở bán online”, gửi link cho khách.</li></ul>`);
   $('#tbell').onclick = () => notifications(true);
+  bindBranchSwitcher(() => { notifications(false); route(); });
   notifications(false);
   $('#more').onclick = () => {
     const sh = openModal(`${modalHead('Tất cả chức năng', esc(S.me.name) + ' · ' + ROLES[S.me.role])}${menu.map(([k, l, , cols]) => `<h3>${l}</h3><div class="moregrid">${cols.length ? cols.flatMap(c => c[1]).map(([sk, sl]) => `<a href="#/${sk}"><span>${sl}</span></a>`).join('') : `<a href="#/${k}"><span>${l}</span></a>`}</div>`).join('')}

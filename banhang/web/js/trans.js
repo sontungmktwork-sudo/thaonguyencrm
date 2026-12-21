@@ -18,7 +18,7 @@ const HD = {};
 const custCode = id => (S.customers.find(c => c.id === id) || {}).code || '';
 export async function pageInvoices(m) {
   await ensure('c');
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Hóa đơn', key: 'hoadon', state: HD, placeholder: 'Theo mã hóa đơn',
     filters: [{ ...TIME_FILTER, def: 'month' },
       { k: 'st', t: 'Trạng thái', type: 'tags', def: ['done'], options: [['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] },
@@ -104,7 +104,7 @@ function returnForm(inv, items, after) {
 // ======================= TRẢ HÀNG =======================
 const TH = {};
 export async function pageReturns(m) {
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Trả hàng', state: TH, placeholder: 'Theo mã phiếu trả, mã hóa đơn, khách hàng',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'staff', t: 'Người nhận trả', type: 'select', def: '', server: false, options: staffOpts() }],
     actions: can('huy') ? `<button class="btn ol" id="tnew">+ Trả hàng</button>` : '',
@@ -134,7 +134,7 @@ const DH = {};
 export async function pageOrders(m) {
   await ensure('c');
   const ships = ok(await sb.from('bh_shippers').select('*').order('name'));
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Đặt hàng', key: 'dathang', state: DH, placeholder: 'Theo mã phiếu đặt',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'tags', def: ['tam', 'xac_nhan', 'hoan_thanh'], options: Object.entries(OST).map(([k, v]) => [k, v[0]]) },
       { k: 'src', t: 'Nguồn đơn', type: 'pills', def: '', options: [['', 'Tất cả'], ['pos', 'Tại cửa hàng'], ['online', 'Website']] },
@@ -192,7 +192,7 @@ const VD = {};
 export async function pageDeliveries(m) {
   await ensure('c');
   const ships = ok(await sb.from('bh_shippers').select('*').order('name'));
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Vận đơn', key: 'vandon', state: VD, placeholder: 'Theo mã vận đơn, người nhận, số điện thoại',
     filters: [{ k: 'st', t: 'Trạng thái giao hàng', type: 'tags', def: ['cho_lay', 'dang_giao', 'thanh_cong'], placeholder: 'Chọn trạng thái', options: Object.entries(DST).map(([k, v]) => [k, v[0]]) },
       { k: 'sh', t: 'Đối tác giao hàng', type: 'select', def: '', options: [['', 'Chọn đối tác giao hàng'], ['0', 'Tự giao'], ...ships.map(s => [String(s.id), s.name])] },
@@ -247,7 +247,7 @@ export async function pagePurchases(m, qs) {
   if (!can('nhap')) return noPerm(m);
   if (qs.get('new')) return purchaseEditor(m);
   await ensure('s');
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Nhập hàng', state: NH, placeholder: 'Theo mã phiếu nhập, nhà cung cấp',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Đã nhập hàng'], ['cancelled', 'Đã hủy']] }, { k: 'staff', t: 'Người nhập', type: 'select', def: '', server: false, options: staffOpts() }],
     actions: `<a class="btn ol" href="#/nhaphang?new=1">+ Nhập hàng</a><button class="btn ol" id="nx">${icon('download')} Xuất file</button>`,
@@ -328,7 +328,7 @@ const TN = {};
 export async function pagePurchaseReturns(m, qs) {
   if (!can('nhap')) return noPerm(m);
   if (qs.get('new')) return purchaseReturnEditor(m);
-  listPage(m, {
+  listPage(m, { branch: true,
     title: 'Trả hàng nhập', state: TN, placeholder: 'Theo mã phiếu, nhà cung cấp',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Đã trả hàng'], ['cancelled', 'Đã hủy']] }],
     actions: `<a class="btn ol" href="#/trahangnhap?new=1">+ Trả hàng nhập</a>`,
