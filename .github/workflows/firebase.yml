@@ -21,3 +21,30 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           channelId: live
           projectId: ${{ vars.FIREBASE_PROJECT_ID || 'thaonguyen-web-tn01' }}
+
+  # Phần mềm bán hàng (thư mục banhang/) → https://banhangthaonguyen.web.app
+  banhang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Kiểm tra đã có khóa Firebase chưa
+        id: chk
+        run: echo "ok=${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Tạo trang banhangthaonguyen (nếu chưa có)
+        if: steps.chk.outputs.ok == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@13 hosting:sites:create banhangthaonguyen --project thaonguyen-web-tn01 --non-interactive || echo "Trang đã có hoặc không tạo được"
+          rm -f "$RUNNER_TEMP/sa.json"
+      - name: Đưa lên Firebase Hosting
+        if: steps.chk.outputs.ok == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: thaonguyen-web-tn01
+          entryPoint: banhang
