@@ -6,7 +6,11 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const DOMAIN = 'tn-banhang.app';
 const emailOf = (u: string) => `${u}@${DOMAIN}`;
 const USER_RE = /^[a-z0-9_.]{3,30}$/;
-const PERM_KEYS = ['ban', 'sua_gia', 'huy', 'khach', 'hang', 'nhap', 'quy', 'baocao', 'gia_von'];
+// Quyền bán hàng (quyền con chưa đặt thì theo quyền cha – xem bh_perm_parent) + quyền Chăm sóc khách hàng (tiền tố cs_)
+const PERM_KEYS = ['ban', 'dathang', 'sua_gia', 'huy', 'tra', 'giao', 'baohanh', 'chotca', 'khach', 'khuyenmai', 'hang', 'kiemkho', 'xuathuy', 'chuyenhang', 'sanxuat', 'gia_von',
+  'nhap', 'muadichvu', 'quy', 'congno', 'baocao',
+  'cs', 'cs_reply', 'cs_phone', 'cs_assign', 'cs_comment', 'cs_order', 'cs_customers', 'cs_custEdit', 'cs_custImport', 'cs_custExport', 'cs_report'];
+const SCOPES = ['all', 'free', 'mine'];
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
 class HttpErr extends Error { constructor(public status: number, msg: string) { super(msg); } }
@@ -17,8 +21,9 @@ const must = (r: any) => { if (r.error) throw new HttpErr(400, r.error.message);
 const ownerCount = async () => (await db.from('bh_staff').select('username', { count: 'exact', head: true }).eq('role', 'owner')).count || 0;
 
 function cleanPerms(p: any) {
-  const o: Record<string, boolean> = {}; p = p || {};
+  const o: Record<string, boolean | string> = {}; p = p || {};
   PERM_KEYS.forEach(k => { if (p[k] !== undefined) o[k] = p[k] === true; });
+  if (SCOPES.includes(p.cs_scope)) o.cs_scope = p.cs_scope;
   return o;
 }
 

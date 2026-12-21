@@ -65,7 +65,7 @@ export async function invoiceDetail(id, box, after) {
         el.innerHTML = table(c, [{ t: 'Mã phiếu', r: x => `<b>${esc(x.code)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }, { t: 'Phương thức', r: x => METHODS[x.method] || '' }, { t: 'Nội dung', r: x => esc(x.category) }, { t: 'Tiền', n: 1, r: x => `<span class="${x.kind === 'thu' ? 'green' : 'red'}">${money(x.amount)}</span>` }, { t: '', r: x => x.status === 'done' ? '' : badge('Đã hủy', 'red') }], { empty: 'Chưa có phiếu thanh toán' }).html;
       }]
     ],
-    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button>${inv.status === 'done' && can('huy') ? `<button class="btn" data-a="ret">Trả hàng</button>${inv.returned ? '' : '<button class="btn danger ghost" data-a="cancel">Hủy</button>'}` : ''}`,
+    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button>${inv.status === 'done' && can('tra') ? '<button class="btn" data-a="ret">Trả hàng</button>' : ''}${inv.status === 'done' && can('huy') && !inv.returned ? '<button class="btn danger ghost" data-a="cancel">Hủy</button>' : ''}`,
     bind: el => {
       const b = a => $(`.dact [data-a=${a}]`, el);
       b('a4').onclick = () => { const cu = S.customers.find(x => x.id === inv.customer_id); printInvoiceA4({ ...inv, customer_phone: cu ? cu.phone : '' }, items); };
@@ -159,7 +159,7 @@ export async function pageReturns(m) {
   listPage(m, { branch: true,
     title: 'Trả hàng', state: TH, placeholder: 'Theo mã phiếu trả, mã hóa đơn, khách hàng',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'staff', t: 'Người nhận trả', type: 'select', def: '', server: false, options: staffOpts() }],
-    actions: can('huy') ? `<button class="btn ol" id="tnew">+ Trả hàng</button>` : '',
+    actions: can('tra') ? `<button class="btn ol" id="tnew">+ Trả hàng</button>` : '',
     load: async st => ok(await sb.from('bh_returns').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(3000)),
     keys: r => [r.code, r.invoice_code, r.customer_name], filter: (rows, st) => rows.filter(r => !st.staff || r.staff === st.staff),
     cols: () => [{ t: 'Mã trả hàng', r: r => `<b>${esc(r.code)}</b>` }, { t: 'Người bán', r: r => esc(nameOf(r.staff)) }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Khách hàng', r: r => esc(r.customer_name) }, { t: 'Cần trả khách', n: 1, r: r => money(r.total) }, { t: 'Đã trả khách', n: 1, r: r => money(r.refund) }, { t: 'Trạng thái', r: () => badge('Đã trả', 'green') }],

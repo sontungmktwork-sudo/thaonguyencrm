@@ -6,7 +6,7 @@ import { docEditor, noPerm } from './goods.js';
 const TST = { tam: ['Phiếu tạm', ''], dang_chuyen: ['Đang chuyển', 'amber'], da_nhan: ['Đã nhận', 'green'], huy: ['Đã hủy', 'red'] };
 const CH = {};
 export async function pageTransfers(m, qs) {
-  if (!can('hang')) return noPerm(m);
+  if (!can('chuyenhang')) return noPerm(m);
   await loadBranches();
   if (S.branches.filter(b => b.active).length < 2) {
     m.innerHTML = `<div class="page"><div class="card emptyst"><b>Cần ít nhất 2 chi nhánh</b><p>Vào Thiết lập → Chi nhánh để thêm chi nhánh mới, sau đó quay lại đây để chuyển hàng.</p>${isAdmin() ? '<a class="btn pri" href="#/caidat" id="gocn" style="margin-top:14px">Thêm chi nhánh</a>' : ''}</div></div>`;

@@ -407,7 +407,7 @@ function bookForm(b, after) {
 // ======================= KIỂM KHO =======================
 const KK = {};
 export async function pageChecks(m, qs) {
-  if (!can('hang')) return noPerm(m);
+  if (!can('kiemkho')) return noPerm(m);
   if (qs.get('new')) return checkEditor(m);
   listPage(m, { branch: true,
     title: 'Phiếu kiểm kho', state: KK, placeholder: 'Theo mã phiếu kiểm',
@@ -442,7 +442,7 @@ function checkEditor(m) {
 // ======================= XUẤT HỦY =======================
 const XH = {}, XNB = {};
 export async function pageWriteoffs(m, qs, kind = 'huy') {
-  if (!can('hang')) return noPerm(m);
+  if (!can('xuathuy')) return noPerm(m);
   const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy';
   if (qs.get('new')) return writeoffEditor(m, kind);
   const gv = can('gia_von');

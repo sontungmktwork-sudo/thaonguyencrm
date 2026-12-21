@@ -218,7 +218,16 @@ export function makeHandler({ createClient, env }) {
     if (!jwt) throw new HttpErr(401, 'Chưa đăng nhập');
     const { data, error } = await db.auth.getUser(jwt);
     if (error || !data || !data.user) throw new HttpErr(401, 'Chưa đăng nhập');
-    const st = (await db.from('staff').select('*').eq('user_id', data.user.id).maybeSingle()).data;
+    let st = (await db.from('staff').select('*').eq('user_id', data.user.id).maybeSingle()).data;
+    if (!st || !st.active) {
+      // Nhân viên của phần mềm bán hàng: được vào hộp thư nếu là Chủ/Quản lý hoặc có quyền "cs" (quyền lưu với tiền tố cs_)
+      const b = (await db.from('bh_staff').select('*').eq('user_id', data.user.id).maybeSingle()).data;
+      const bp = (b && b.perms) || {};
+      if (b && b.active && (['owner', 'admin'].includes(b.role) || bp.cs === true)) {
+        const cp = {}; for (const k of Object.keys(bp)) if (k.startsWith('cs_')) cp[k.slice(3)] = bp[k];
+        st = { username: b.username, role: b.role, active: true, perms: cp, pos: true };
+      }
+    }
     if (!st || !st.active) throw new HttpErr(403, 'Tài khoản không có quyền');
     const admin = ['owner', 'admin'].includes(st.role), P = st.perms || {};
     return {
@@ -266,6 +275,7 @@ export function makeHandler({ createClient, env }) {
   };
   const ACTIONS = {
     async send({ convId, text, image }, me) {
+      need(me, 'reply', 'Bạn chưa được cấp quyền trả lời khách');
       const conv = await getConvFor(convId, me);
       if (conv.kind !== 'msg') throw new HttpErr(412, 'Đây là hội thoại bình luận: dùng Trả lời bình luận hoặc Nhắn riêng');
       const ch = await needChannel(conv.channel_id);
@@ -275,6 +285,7 @@ export function makeHandler({ createClient, env }) {
       return { id };
     },
     async replyComment({ convId, commentId, text }, me) {
+      need(me, 'reply', 'Bạn chưa được cấp quyền trả lời khách');
       const conv = await getConvFor(convId, me), ch = await needChannel(conv.channel_id);
       const cid = commentId || conv.last_comment_id;
       const j = await (ch.platform === 'ig' ? ig : fb).replyComment(cid, tokenOf(ch), String(text).slice(0, 2000), fbSecret());
@@ -283,6 +294,7 @@ export function makeHandler({ createClient, env }) {
       return { id: j.id };
     },
     async privateReply({ convId, commentId, text }, me) {
+      need(me, 'reply', 'Bạn chưa được cấp quyền trả lời khách');
       const conv = await getConvFor(convId, me), ch = await needChannel(conv.channel_id);
       const cid = commentId || conv.last_comment_id;
       const j = await (ch.platform === 'ig' ? ig : fb).privateReply(ch.page_id, tokenOf(ch), cid, String(text).slice(0, 2000), fbSecret());
@@ -478,7 +490,7 @@ export function makeHandler({ createClient, env }) {
 }
 
 // Quyền mặc định của Nhân viên (giống hàm perm() trong cơ sở dữ liệu)
-const PERM_DEF = { phone: true, order: true, assign: true, comment: true, report: true, customers: true, custEdit: true, custImport: false, custExport: false };
+const PERM_DEF = { reply: true, phone: true, order: true, assign: true, comment: true, report: true, customers: true, custEdit: true, custImport: false, custExport: false };
 const DEF_TAGS = [{ name: 'Hỏi giá', color: '#2563eb' }, { name: 'Đã chốt', color: '#16a34a' }, { name: 'Chờ tư vấn', color: '#d97706' }, { name: 'Khách sỉ', color: '#7c3aed' }, { name: 'Bom hàng', color: '#dc2626' }];
 const DEF_QUICK = [
   { key: 'chao', text: 'Dạ em chào anh/chị {ten} ạ. Em có thể giúp gì cho anh/chị ạ?' },

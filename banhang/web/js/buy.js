@@ -9,7 +9,7 @@ const supOpts = sel => `<option value="">— Chọn nhà cung cấp —</option>
 // ======================= HÓA ĐƠN ĐẦU VÀO =======================
 const HV = {};
 export async function pageInputInvoices(m) {
-  if (!can('nhap')) return noPerm(m);
+  if (!can('muadichvu')) return noPerm(m);
   await ensure('s');
   listPage(m, { branch: true,
     title: 'Hóa đơn đầu vào', key: 'hddv', state: HV, placeholder: 'Theo số hóa đơn, nhà cung cấp, mã số thuế',
@@ -58,7 +58,7 @@ function inputForm(r, after) {
 // ======================= MUA DỊCH VỤ =======================
 const DV = {};
 export async function pageServices(m) {
-  if (!can('nhap')) return noPerm(m);
+  if (!can('muadichvu')) return noPerm(m);
   await ensure('s');
   listPage(m, { branch: true,
     title: 'Mua dịch vụ', key: 'muadichvu', state: DV, placeholder: 'Theo mã phiếu, nhà cung cấp, dịch vụ',

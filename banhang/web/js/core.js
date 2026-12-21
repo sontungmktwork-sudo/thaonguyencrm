@@ -35,23 +35,38 @@ export const rpc = async (fn, args) => ok(await sb.rpc(fn, S.multi && BR_FNS[fn]
 // ---------------- trạng thái ----------------
 export const S = { branches: [], branch: null, multi: false, bstock: null, me: null, staff: [], shop: {}, products: [], cats: [], customers: [], suppliers: [], loaded: {} };
 export const ROLES = { owner: 'Chủ cửa hàng', admin: 'Quản lý', staff: 'Nhân viên' };
-export const PERMS = [
-  ['ban', 'Bán hàng', true],
-  ['sua_gia', 'Sửa giá, giảm giá khi bán', false],
-  ['huy', 'Hủy hóa đơn, nhận trả hàng', false],
-  ['khach', 'Thêm / sửa khách hàng', true],
-  ['hang', 'Thêm / sửa hàng hóa, kiểm kho', false],
-  ['nhap', 'Nhập hàng, quản lý nhà cung cấp', false],
-  ['quy', 'Sổ quỹ, thu nợ – trả nợ', false],
-  ['baocao', 'Xem tổng quan doanh thu & báo cáo', false],
-  ['gia_von', 'Xem giá vốn & lợi nhuận', false]
+// Phân quyền chi tiết: [mã, tên, mặc định, quyền cha]. Quyền con chưa đặt riêng thì theo quyền cha (giống bh_can trên máy chủ).
+export const PERM_GROUPS = [
+  ['Bán hàng', [['ban', 'Bán hàng tại quầy, tạo hóa đơn', true], ['dathang', 'Tạo, sửa, hủy phiếu đặt hàng', true, 'ban'], ['giao', 'Giao hàng: vận đơn, trạng thái giao, đối tác giao hàng', true, 'ban'],
+    ['baohanh', 'Bảo hành, sửa chữa', true, 'ban'], ['chotca', 'Mở ca, chốt ca, đếm tiền két', true, 'ban'], ['sua_gia', 'Sửa giá, giảm giá khi bán', false],
+    ['huy', 'Hủy hóa đơn', false], ['tra', 'Nhận trả hàng, đổi hàng', false, 'huy']]],
+  ['Khách hàng', [['khach', 'Thêm, sửa khách hàng, nhóm khách', true], ['khuyenmai', 'Khuyến mại, voucher, tích điểm, hạng thành viên', false]]],
+  ['Hàng hóa & kho', [['hang', 'Thêm, sửa hàng hóa, thiết lập giá', false], ['kiemkho', 'Kiểm kho', false, 'hang'], ['xuathuy', 'Xuất hủy, xuất dùng nội bộ', false, 'hang'],
+    ['chuyenhang', 'Chuyển hàng giữa chi nhánh', false, 'hang'], ['sanxuat', 'Sản xuất, định lượng nguyên liệu', false, 'hang'], ['gia_von', 'Xem giá vốn, lợi nhuận', false]]],
+  ['Mua hàng', [['nhap', 'Nhập hàng, trả hàng nhập, đặt hàng nhập, nhà cung cấp', false], ['muadichvu', 'Mua dịch vụ, hóa đơn đầu vào', false, 'nhap']]],
+  ['Tiền', [['quy', 'Sổ quỹ: lập phiếu thu, phiếu chi, nhận tiền thu hộ', false], ['congno', 'Thu nợ khách, trả nợ nhà cung cấp, đối soát công nợ', false, 'quy']]],
+  ['Báo cáo', [['baocao', 'Xem tổng quan, báo cáo doanh thu, xuất nhập tồn', false]]]
 ];
+// Chăm sóc khách hàng (hộp thư Facebook / Zalo): bật "cs" mới dùng được các quyền bên dưới
+export const CS_PERMS = [['cs_reply', 'Trả lời tin nhắn, bình luận của khách', true], ['cs_phone', 'Xem số điện thoại khách', true], ['cs_assign', 'Giao hội thoại cho nhân viên khác', true],
+  ['cs_comment', 'Ẩn, hiện, thích bình luận', true], ['cs_order', 'Lên đơn bán hàng từ hội thoại', true], ['cs_customers', 'Xem danh sách khách cần chăm sóc', true],
+  ['cs_custEdit', 'Thêm, sửa khách, ghi lịch sử chăm sóc', true], ['cs_custImport', 'Tải file khách lên', false], ['cs_custExport', 'Xuất file danh sách khách', false],
+  ['cs_report', 'Xem báo cáo chăm sóc khách hàng', true]];
+export const CS_SCOPES = [['all', 'Thấy tất cả hội thoại'], ['free', 'Thấy hội thoại của mình + chưa giao cho ai'], ['mine', 'Chỉ thấy hội thoại được giao cho mình']];
+export const PERMS = [...PERM_GROUPS.flatMap(g => g[1]), ['cs', 'Vào mục Chăm sóc khách hàng (Facebook, Zalo)', false], ...CS_PERMS];
 export const isAdmin = () => S.me && ['owner', 'admin'].includes(S.me.role);
+export function permOf(perms, k) {
+  perms = perms || {};
+  if (perms[k] !== undefined) return perms[k] === true;
+  const d = PERMS.find(p => p[0] === k) || [];
+  if (d[3]) return permOf(perms, d[3]);
+  return !!d[2];
+}
 export function can(k) {
   if (!S.me) return false;
   if (isAdmin()) return true;
-  const v = (S.me.perms || {})[k];
-  return v === undefined ? !!(PERMS.find(p => p[0] === k) || [])[2] : v === true;
+  if (k.startsWith('cs_') && !permOf(S.me.perms, 'cs')) return false;
+  return permOf(S.me.perms, k);
 }
 export const METHODS = { tien_mat: 'Tiền mặt', chuyen_khoan: 'Chuyển khoản', the: 'Thẻ', vi: 'Ví điện tử' };
 export const methodName = k => k === 'nhieu' ? 'Nhiều phương thức' : METHODS[k] || '';

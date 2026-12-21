@@ -11,7 +11,7 @@ export const warrantyEnd = (soldAt, months) => months > 0 && soldAt ? ymd(addMon
 
 const BH = {};
 export async function pageWarranty(m) {
-  if (!can('ban')) return noPerm(m);
+  if (!can('baohanh')) return noPerm(m);
   await ensure('p', 'c');
   listPage(m, {
     title: 'Bảo hành, sửa chữa', key: 'baohanh', state: BH, branch: true, placeholder: 'Theo mã phiếu, khách, SĐT, Serial, hàng hóa',

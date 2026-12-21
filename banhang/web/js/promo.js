@@ -20,7 +20,7 @@ export function promoText(p) {
 // ======================= KHUYẾN MẠI =======================
 const KM = {};
 export async function pagePromotions(m) {
-  if (!isAdmin()) return noPerm(m);
+  if (!can('khuyenmai')) return noPerm(m);
   await Promise.all([ensure('p', 'c'), loadCats()]);
   listPage(m, {
     title: 'Khuyến mại', key: 'khuyenmai', state: KM, placeholder: 'Theo mã, tên chương trình',
@@ -99,7 +99,7 @@ async function promoForm(p, after) {
 // ======================= VOUCHER =======================
 const VC = {};
 export async function pageVouchers(m) {
-  if (!isAdmin()) return noPerm(m);
+  if (!can('khuyenmai')) return noPerm(m);
   listPage(m, {
     title: 'Voucher', key: 'voucher', state: VC, placeholder: 'Theo mã, tên đợt phát hành',
     filters: [{ k: 'st', t: 'Trạng thái', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Đang áp dụng'], ['0', 'Ngừng']] }],
@@ -146,7 +146,7 @@ function genCodes(b, after) {
 
 // ======================= TÍCH ĐIỂM =======================
 export async function pageLoyalty(m) {
-  if (!isAdmin()) return noPerm(m);
+  if (!can('khuyenmai')) return noPerm(m);
   const cur = (ok(await sb.from('bh_settings').select('value').eq('key', 'loyalty').maybeSingle()) || {}).value || { enabled: false, earn_per: 10000, redeem_value: 1000 };
   const top = ok(await sb.from('bh_customers').select('id,code,name,phone,points').gt('points', 0).order('points', { ascending: false }).limit(50));
   m.innerHTML = `<div class="page narrow"><div class="phead"><h1>Tích điểm khách hàng</h1></div>

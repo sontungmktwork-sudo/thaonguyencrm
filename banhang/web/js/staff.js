@@ -1,5 +1,5 @@
 // Nhân viên: Danh sách nhân viên, Ca làm việc, Chấm công, Bảng lương
-import { S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs } from './core.js';
+import { S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, PERM_GROUPS, CS_PERMS, CS_SCOPES, permOf, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs } from './core.js';
 import { noPerm } from './goods.js';
 
 const HR = {};
@@ -22,7 +22,7 @@ export async function pageStaff(m) {
     detail: (s, box, reload) => detailTabs(box, {
       title: `${esc(s.name)} <span class="mute">${esc(s.username)}</span>`,
       tabs: [
-        ['info', 'Thông tin', el => { el.innerHTML = kvGrid([['Tên đăng nhập', esc(s.username)], ['Tên nhân viên', esc(s.name)], ['Vai trò', ROLES[s.role]], ['Ngày tạo', dt(s.created_at)], ['Trạng thái', s.active ? 'Đang làm việc' : 'Đã nghỉ']]) + (s.role === 'staff' ? `<h3>Quyền</h3><div class="permlist">${PERMS.map(([k, l, d]) => { const v = (s.perms || {})[k] === undefined ? d : s.perms[k]; return `<span class="${v ? 'green' : 'mute'}">${v ? '✓' : '✕'} ${l}</span>`; }).join('')}</div>` : '<p class="mute">Toàn quyền.</p>'); }],
+        ['info', 'Thông tin', el => { el.innerHTML = kvGrid([['Tên đăng nhập', esc(s.username)], ['Tên nhân viên', esc(s.name)], ['Vai trò', ROLES[s.role]], ['Ngày tạo', dt(s.created_at)], ['Trạng thái', s.active ? 'Đang làm việc' : 'Đã nghỉ']]) + (s.role === 'staff' ? permSummary(s.perms) : '<p class="mute">Toàn quyền (bán hàng và chăm sóc khách hàng).</p>'); }],
         ['sal', 'Thiết lập lương', el => salaryForm(el, s, sal.find(y => y.username === s.username), reload)],
         ['ts', 'Chấm công gần đây', async el => { const t = ok(await sb.from('bh_timesheets').select('*').eq('username', s.username).order('work_date', { ascending: false }).limit(60)); el.innerHTML = table(t, [{ t: 'Ngày', r: x => x.work_date.split('-').reverse().join('/') }, { t: 'Vào', r: x => x.check_in ? tz(x.check_in) : '—' }, { t: 'Ra', r: x => x.check_out ? tz(x.check_out) : '—' }, { t: 'Trạng thái', r: x => badge(...TS_ST[x.status]) }], { empty: 'Chưa có dữ liệu chấm công' }).html; }]
       ],
@@ -48,21 +48,39 @@ function salaryForm(el, s, x, after) {
     try { ok(await sb.from('bh_salary').upsert({ username: s.username, type: f.elements.type.value, rate: parseMoney(f.elements.rate.value), commission: Math.min(100, Math.max(0, parseFloat(String(f.elements.com.value).replace(',', '.')) || 0)), allowance: parseMoney(f.elements.alw.value) })); toast('Đã lưu thiết lập lương'); after(); } catch (er) { fail(er); }
   };
 }
+// Tóm tắt quyền của nhân viên theo nhóm
+export function permSummary(perms) {
+  const row = (k, l) => { const v = permOf(perms, k); return `<span class="${v ? 'green' : 'mute'}">${v ? '✓' : '✕'} ${l}</span>`; };
+  return PERM_GROUPS.map(([g, L]) => `<h3>${g}</h3><div class="permlist">${L.map(([k, l]) => row(k, l)).join('')}</div>`).join('')
+    + `<h3>Chăm sóc khách hàng</h3>${permOf(perms, 'cs') ? `<p class="small">Phạm vi: <b>${(CS_SCOPES.find(x => x[0] === ((perms || {}).cs_scope || 'all')) || [])[1]}</b></p><div class="permlist">${CS_PERMS.map(([k, l]) => row(k, l)).join('')}</div>` : '<p class="mute">Không được vào mục Chăm sóc khách hàng.</p>'}`;
+}
 export function staffForm(s, after) {
   const isNew = !s, isOwner = s && s.role === 'owner';
   const perms = (s && s.perms) || {};
-  const pv = k => perms[k] === undefined ? (PERMS.find(p => p[0] === k) || [])[2] : perms[k];
+  const pv = k => permOf(perms, k);
   const sh = openModal(`${modalHead(isNew ? 'Thêm nhân viên' : 'Cập nhật nhân viên', isNew ? '' : esc(s.username))}
     <form id="stf" class="fgrid"><label class="f"><span>Tên nhân viên *</span><input name="name" value="${esc(s ? s.name : '')}" required></label>
     <label class="f"><span>Tên đăng nhập *</span><input name="username" value="${esc(s ? s.username : '')}" ${isNew ? '' : 'readonly'} autocapitalize="none" placeholder="vd: lan.thungan" required></label>
     <label class="f"><span>${isNew ? 'Mật khẩu *' : 'Đặt mật khẩu mới'}</span><input name="password" type="text" autocomplete="off" placeholder="${isNew ? 'Ít nhất 6 ký tự' : 'Để trống nếu không đổi'}"></label>
     ${isOwner ? '' : `<label class="f"><span>Vai trò</span><select name="role"><option value="staff">Nhân viên</option>${S.me.role === 'owner' ? `<option value="admin"${s && s.role === 'admin' ? ' selected' : ''}>Quản lý (toàn quyền, trừ sửa chủ)</option>` : ''}</select></label>`}
-    ${isOwner ? '' : `<div class="span2 perms" id="perms"${s && s.role === 'admin' ? ' hidden' : ''}><h3>Phân quyền</h3>${PERMS.map(([k, l]) => `<label class="chk"><input type="checkbox" name="p_${k}" ${pv(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div>`}
+    ${isOwner ? '' : `<div class="span2 perms" id="perms"${s && s.role === 'admin' ? ' hidden' : ''}><h3>Phân quyền</h3><p class="mute small">Tích chọn từng việc nhân viên được làm. Quản lý luôn có toàn quyền.</p>
+      <div class="pgrid">${PERM_GROUPS.map(([g, L], gi) => `<fieldset class="pgrp"><legend><label class="chk"><input type="checkbox" class="pall" data-g="${gi}"> <b>${g}</b></label></legend>
+        ${L.map(([k, l, , par]) => `<label class="chk${par ? ' sub' : ''}"><input type="checkbox" name="p_${k}" data-g="${gi}" ${pv(k) ? 'checked' : ''}> ${l}</label>`).join('')}</fieldset>`).join('')}
+      <fieldset class="pgrp cs"><legend><label class="chk"><input type="checkbox" name="p_cs" ${pv('cs') ? 'checked' : ''}> <b>Chăm sóc khách hàng (Facebook, Zalo)</b></label></legend>
+        <label class="f"><span>Phạm vi hội thoại</span><select name="p_cs_scope">${CS_SCOPES.map(([k, l]) => `<option value="${k}"${(perms.cs_scope || 'all') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${CS_PERMS.map(([k, l]) => `<label class="chk sub"><input type="checkbox" name="p_${k}" class="csub" ${pv(k) ? 'checked' : ''}> ${l}</label>`).join('')}</fieldset></div></div>`}
     <p class="err span2" id="sterr"></p></form>
     <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="stsave">Lưu</button></div>`, { wide: true });
   const rs = $('[name=role]', sh); if (rs) rs.onchange = () => { $('#perms', sh).hidden = rs.value === 'admin'; };
+  // Chọn cả nhóm; nhóm Chăm sóc khách hàng chỉ bật được khi tích ô chính
+  const syncAll = () => $$('.pall', sh).forEach(a => { const L = $$(`input[name^=p_][data-g="${a.dataset.g}"]`, sh); a.checked = L.every(x => x.checked); a.indeterminate = !a.checked && L.some(x => x.checked); });
+  $$('.pall', sh).forEach(a => a.onchange = () => { $$(`input[name^=p_][data-g="${a.dataset.g}"]`, sh).forEach(x => { x.checked = a.checked; }); syncAll(); });
+  $$('input[name^=p_][data-g]', sh).forEach(x => x.addEventListener('change', syncAll));
+  const csm = $('[name=p_cs]', sh), csOn = () => { if (!csm) return; $$('.csub, [name=p_cs_scope]', sh).forEach(x => { x.disabled = !csm.checked; }); $('.pgrp.cs', sh).classList.toggle('off', !csm.checked); };
+  if (csm) csm.onchange = csOn; csOn(); syncAll();
   $('#stsave', sh).onclick = async e => {
     const f = $('#stf', sh), p = {}; PERMS.forEach(([k]) => { const c = f.elements['p_' + k]; if (c) p[k] = c.checked; });
+    if (f.elements.p_cs_scope) p.cs_scope = f.elements.p_cs_scope.value;
     const d = { username: f.elements.username.value.trim().toLowerCase(), name: f.elements.name.value.trim(), password: f.elements.password.value, role: rs ? rs.value : 'owner', perms: p, active: s ? s.active : true };
     if (!d.name || !d.username) { $('#sterr', sh).textContent = 'Nhập tên và tên đăng nhập'; return; }
     busy(e.target, true);

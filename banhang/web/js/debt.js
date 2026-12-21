@@ -8,7 +8,7 @@ const CN = { kh: { q: '', b: '' }, ncc: { q: '', b: '' } };
 const dmy = s => s ? new Date(s).toLocaleDateString('vi-VN') : '';
 export async function pageDebt(m, qs) {
   const type = qs && qs.get('t') === 'ncc' ? 'ncc' : 'kh', isK = type === 'kh';
-  if (!can(isK ? 'khach' : 'nhap')) return noPerm(m);
+  if (!can('congno') && !can(isK ? 'khach' : 'nhap')) return noPerm(m);
   m.innerHTML = '<div class="page"><div class="center"><div class="spin"></div></div></div>';
   await ensure(isK ? 'c' : 's');
   let rows;
@@ -29,7 +29,7 @@ export async function pageDebt(m, qs) {
       { t: 'Nợ hiện tại', n: 1, r: r => `<b class="${r.debt > 0 ? 'red' : 'green'}">${money(r.debt)}</b>${r.limit != null ? `<div class="mute small">Hạn mức ${money(r.limit)}${r.debt > r.limit ? ' ' + badge('Vượt', 'red') : ''}</div>` : ''}` },
       { t: '≤ 30 ngày', n: 1, r: r => r.d30 ? money(r.d30) : '' }, { t: '31–60', n: 1, r: r => r.d60 ? money(r.d60) : '' }, { t: '61–90', n: 1, r: r => r.d90 ? money(r.d90) : '' }, { t: '> 90 ngày', n: 1, r: r => r.over ? `<span class="red">${money(r.over)}</span>` : '' },
       { t: 'Lần trả gần nhất', r: r => r.last_pay ? dmy(r.last_pay) : '<span class="mute">Chưa trả</span>' },
-      { t: '', r: r => `<div class="row nowrap"><button class="btn sm" data-ds="${r.id}">Đối soát</button>${r.debt > 0 && can('quy') ? `<button class="btn sm pri" data-pay="${r.id}">${isK ? 'Thu nợ' : 'Trả nợ'}</button>` : ''}</div>` }],
+      { t: '', r: r => `<div class="row nowrap"><button class="btn sm" data-ds="${r.id}">Đối soát</button>${r.debt > 0 && can('congno') ? `<button class="btn sm pri" data-pay="${r.id}">${isK ? 'Thu nợ' : 'Trả nợ'}</button>` : ''}</div>` }],
       { empty: isK ? 'Không có khách nào đang nợ' : 'Cửa hàng không nợ nhà cung cấp nào', limit: 2000 });
     $('#cnt').innerHTML = tb.html;
     $('#cnq').oninput = e => { st.q = e.target.value; const pos2 = e.target.selectionStart; draw(); const i = $('#cnq'); i.focus(); i.setSelectionRange(pos2, pos2); };

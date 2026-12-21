@@ -78,7 +78,7 @@ async function partnerDetail(type, r, box, after, pbs) {
         el.innerHTML = `<p>Điểm hiện tại: <b>${qtyF(r.points || 0)}</b> ${isAdmin() ? '<button class="btn sm ol" id="padj">Điều chỉnh điểm</button>' : ''}</p>` + table(mv, [{ t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Chứng từ', k: 'ref' }, { t: 'Nội dung', k: 'note' }, { t: 'Điểm', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Sau giao dịch', n: 1, r: x => qtyF(x.after) }], { empty: 'Chưa có lịch sử điểm' }).html;
         const a = $('#padj', el); if (a) a.onclick = () => import('./promo.js').then(x => x.adjustPoints(r, after));
       }]] : []),
-      ...(can('quy') ? [['debt', isK ? 'Nợ cần thu từ khách' : 'Nợ cần trả NCC', async el => {
+      ...(can('congno') ? [['debt', isK ? 'Nợ cần thu từ khách' : 'Nợ cần trả NCC', async el => {
         const c = ok(await sb.from('bh_cash').select('*').eq('partner_type', type).eq('partner_id', r.id).order('created_at', { ascending: false }).limit(300));
         el.innerHTML = table(c, [{ t: 'Mã phiếu', r: x => `<b>${esc(x.code)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại', r: x => esc(x.category) }, { t: 'Chứng từ', r: x => esc(x.ref) }, { t: 'Giá trị', n: 1, r: x => `<span class="${x.kind === 'thu' ? 'green' : 'red'}">${money(x.amount)}</span>` }, { t: '', r: x => x.status === 'done' ? '' : badge('Đã hủy', 'red') }], { empty: 'Chưa có thanh toán' }).html;
       }]] : [])

@@ -81,6 +81,14 @@ let root, keyHandler, clockT;
 export async function renderPOS(main) {
   root = main; P = load();
   await ensure('p', 'c');
+  try {
+    const pre = JSON.parse(sessionStorage.getItem('tnbh-pos-pre') || 'null'); sessionStorage.removeItem('tnbh-pos-pre');
+    if (pre) {
+      const t = newTab('hd', nextName('hd')); t.customer = pre.customer || null; t.note = pre.note || '';
+      if (pre.address) { t.mode = 'giao'; Object.assign(t.delivery, { receiver: pre.receiver || '', phone: pre.phone || '', address: pre.address }); }
+      P.tabs.push(t); P.cur = P.tabs.length - 1; save();
+    }
+  } catch (e) { /* bỏ qua */ }
   const SN = S.offline ? (readSnap() || {}) : null;
   if (SN) { [PB, PBI, SHIP, PU] = [SN.pb || [], SN.pbi || [], SN.ship || [], SN.pu || []]; } else
   [PB, PBI, SHIP, PU] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok), sb.from('bh_product_units').select('*').order('rate').then(ok)]).then(r => { saveSnap({ pb: r[0], pbi: r[1], ship: r[2], pu: r[3] }); return r; }).catch(() => { const s = readSnap() || {}; return [s.pb || [], s.pbi || [], s.ship || [], s.pu || []]; });
@@ -161,7 +169,7 @@ function drawTabs() {
     + `<button class="ptab add" id="tadd" title="Thêm hóa đơn">+</button><button class="ptab add" id="tadd2" title="Thêm đặt hàng">${icon('clip')}+</button>`;
   $$('.ptab[data-i]', el).forEach(b => b.onclick = e => { if (e.target.dataset.x !== undefined) return closeTab(+e.target.dataset.x); P.cur = +b.dataset.i; save(); drawAll(); });
   $('#tadd').onclick = () => { P.tabs.push(newTab('hd', nextName('hd'))); P.cur = P.tabs.length - 1; save(); drawAll(); };
-  $('#tadd2').onclick = () => { P.tabs.push(newTab('dh', nextName('dh'))); P.cur = P.tabs.length - 1; save(); drawAll(); };
+  $('#tadd2').onclick = () => { if (!can('dathang')) return toast('Bạn chưa được cấp quyền tạo phiếu đặt hàng', true); P.tabs.push(newTab('dh', nextName('dh'))); P.cur = P.tabs.length - 1; save(); drawAll(); };
 }
 function closeTab(i) {
   const t = P.tabs[i];

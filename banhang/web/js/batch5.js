@@ -11,7 +11,7 @@ export async function bomHtml(p, el, after) {
   el.innerHTML = (rows.length ? table(rows, [{ t: 'Nguyên liệu', r: r => `<b>${esc(name(r.material_id))}</b>` }, { t: 'Định lượng / 1 ' + esc(p.unit || 'đơn vị'), n: 1, r: r => `${qtyF(r.qty)} ${esc(mat(r.material_id).unit || '')}` },
     can('gia_von') && { t: 'Giá vốn', n: 1, r: r => money(Math.round((mat(r.material_id).cost || 0) * r.qty)) }].filter(Boolean)).html + (can('gia_von') ? `<p class="mute small">Giá vốn nguyên liệu cho 1 ${esc(p.unit || 'đơn vị')}: <b>${money(Math.round(cost))}</b></p>` : '')
     : '<p class="mute">Chưa có định lượng. Định lượng là lượng nguyên liệu để làm ra 1 đơn vị hàng này (vd: 1 ly trà sữa = 150ml sữa + 5g trà + 30g trân châu). Có định lượng thì dùng được Phiếu sản xuất.</p>')
-    + (can('hang') ? `<div class="dact"><button class="btn" id="bomed">${rows.length ? 'Sửa định lượng' : '+ Thiết lập định lượng'}</button>${rows.length ? `<a class="btn" href="#/sanxuat?new=1&p=${p.id}">Sản xuất</a>` : ''}</div>` : '');
+    + (can('sanxuat') ? `<div class="dact"><button class="btn" id="bomed">${rows.length ? 'Sửa định lượng' : '+ Thiết lập định lượng'}</button>${rows.length ? `<a class="btn" href="#/sanxuat?new=1&p=${p.id}">Sản xuất</a>` : ''}</div>` : '');
   const b = $('#bomed', el); if (b) b.onclick = () => bomForm(p, rows, () => bomHtml(p, el, after));
 }
 function bomForm(p, rows, after) {
@@ -34,7 +34,7 @@ function bomForm(p, rows, after) {
 // ======================= PHIẾU SẢN XUẤT =======================
 const SX = {};
 export async function pageProduction(m, qs) {
-  if (!can('hang')) return noPerm(m);
+  if (!can('sanxuat')) return noPerm(m);
   await loadProducts();
   if (qs && qs.get('new')) return productionForm(m, qs.get('p') ? +qs.get('p') : null);
   const gv = can('gia_von');
@@ -91,7 +91,7 @@ async function productionForm(m, pid) {
 // ======================= CHỐT CA =======================
 const DEN = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500];
 export async function pageShift(m) {
-  if (!can('ban')) return noPerm(m);
+  if (!can('chotca')) return noPerm(m);
   m.innerHTML = '<div class="page"><div class="center"><div class="spin"></div></div></div>';
   let cur, hist;
   try { [cur, hist] = await Promise.all([rpc('bh_shift_current'), sb.from('bh_cash_shifts').select('*').eq('status', 'closed').order('closed_at', { ascending: false }).limit(60).then(ok)]); }
