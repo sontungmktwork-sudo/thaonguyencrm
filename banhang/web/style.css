@@ -227,9 +227,9 @@ tr.dx>td{padding:0!important;background:#f7faff;border-bottom:2px solid var(--pr
 
 /* ===== MÀN HÌNH BÁN HÀNG ===== */
 .bnav{display:none}
-body.in-pos .top,body.in-pos .menu,body.in-pos .bnav{display:none}
+/* Màn hình bán hàng vẫn giữ logo + menu trên cùng để quay lại các trang khác */
 body.in-pos #main{min-height:0}
-.pos{display:grid;grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;background:var(--bg)}
+.pos{display:grid;grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto minmax(0,1fr);height:calc(100vh - var(--hdr, 98px));height:calc(100dvh - var(--hdr, 98px));background:var(--bg)}
 .ptop{grid-column:1/-1;display:flex;align-items:center;gap:10px;background:var(--nav);padding:7px 12px;min-width:0}
 .psrch{flex:0 1 380px;min-width:200px}.psrch input{border:0;padding:9px 40px 9px 34px;border-radius:6px}
 .sbtn{position:absolute;right:8px;background:none;border:0;color:var(--mute);cursor:pointer;padding:5px;display:flex}
@@ -321,11 +321,11 @@ body.in-pos #main{min-height:0}
   .dpanel{padding:12px;position:sticky;left:0;width:calc(100vw - 26px)}
   .moregrid{grid-template-columns:repeat(3,1fr)}
   /* bán hàng */
-  .pos{display:block;height:auto;min-height:100vh}
-  .ptop{position:sticky;top:0;z-index:20;flex-wrap:wrap;padding:8px 10px 0;padding-top:calc(8px + env(safe-area-inset-top))}
+  .pos{display:block;height:auto;min-height:calc(100vh - var(--top) - var(--bnav))}
+  .ptop{position:sticky;top:calc(var(--top) + env(safe-area-inset-top));z-index:20;flex-wrap:wrap;padding:8px 10px 0}
   .psrch{flex:1 1 calc(100% - 60px);order:1}.pright{order:2}.puser{display:none}
   .ptabs{order:3;flex-basis:100%;margin:6px 0 0}
-  .posl{padding:10px 10px calc(84px + env(safe-area-inset-bottom))}
+  .posl{padding:10px 10px calc(84px + var(--bnav) + env(safe-area-inset-bottom))}
   .pmodes-m{display:flex;flex-wrap:nowrap;overflow-x:auto}
   .pbottom .pmodes{display:none}
   .cart{min-height:0;flex:none}
@@ -336,7 +336,7 @@ body.in-pos #main{min-height:0}
   .posr{position:fixed;inset:0;z-index:40;transform:translateY(100%);transition:transform .25s;border:0;padding:12px 16px calc(16px + env(safe-area-inset-bottom));padding-top:calc(12px + env(safe-area-inset-top))}
   .pos.showpay .posr{transform:none}
   .pclose{display:block}
-  .posbar{display:block;position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
+  .posbar{display:block;position:fixed;left:0;right:0;bottom:calc(var(--bnav) + env(safe-area-inset-bottom));z-index:24;padding:10px 12px;background:#fff;border-top:1px solid var(--line)}
   .posbar .btn{width:100%;justify-content:space-between}.posbar span{font-size:12px;font-weight:500}
   .toast{bottom:calc(var(--bnav) + 18px + env(safe-area-inset-bottom))}
 }
@@ -544,3 +544,15 @@ tr.done td{background:#f4fbf6}
   .csw .cschat{display:none}.csw.open .cslist{display:none}.csw.open .cschat{display:flex}.csback{display:inline-flex}.csm{max-width:88%}}
 .cspb.st{position:static;display:inline-grid;border:0;width:18px;height:18px;vertical-align:middle;margin-right:4px}
 .perms .pgrid,.perms>h3,.perms>p{grid-column:1/-1}.perms{display:block!important}
+
+.posr>#ppay{position:sticky;bottom:0;z-index:2;box-shadow:0 -8px 14px 4px #fff}
+
+/* Thêm kênh */
+.chacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.chpick{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:8px 0}
+.chopt{display:grid;grid-template-columns:26px 1fr;gap:2px 8px;text-align:left;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;align-items:start}
+.chopt:hover{border-color:var(--pri,#02829b);background:#f0fafb}
+.chopt .cspb{position:static;width:24px;height:24px;font-size:11px;border:0;grid-row:span 2}
+.chopt span:not(.cspb){font-size:11px;color:var(--mute,#64748b);grid-column:2}
+@media (max-width:700px){.cschrow{flex-wrap:wrap}.chacts{width:100%;justify-content:flex-start}}
+.cshead h1{white-space:nowrap}

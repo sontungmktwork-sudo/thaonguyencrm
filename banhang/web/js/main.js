@@ -36,7 +36,7 @@ const MENU = [
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: m => pageCareSettings(m), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: (m, q) => pageCareSettings(m, q), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -168,7 +168,11 @@ async function route() {
   document.body.classList.toggle('in-pos', page === 'banhang');
   const m = $('#main'); window.scrollTo(0, 0);
   try { await PAGES[page](m, new URLSearchParams(qs || '')); } catch (e) { fail(e); }
+  setHdr();
 }
+// Chiều cao phần logo + menu: màn hình bán hàng chiếm đúng phần còn lại
+function setHdr() { const mm = $('#main'); if (mm) document.documentElement.style.setProperty('--hdr', Math.round(mm.getBoundingClientRect().top + window.scrollY) + 'px'); }
+window.addEventListener('resize', () => { clearTimeout(setHdr.t); setHdr.t = setTimeout(setHdr, 100); });
 window.addEventListener('hashchange', route);
 
 if (!ONLINE) boot.innerHTML = '<p style="padding:24px;text-align:center">Không kết nối được máy chủ. Kiểm tra mạng rồi tải lại trang.</p>';

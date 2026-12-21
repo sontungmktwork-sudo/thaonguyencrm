@@ -1,7 +1,7 @@
 // Chăm sóc khách hàng: hộp thư Facebook Fanpage / Instagram / Zalo OA ngay trong phần mềm bán hàng.
 // Dữ liệu dùng chung với Thảo Nguyên Inbox (bảng conversations, messages, customers, settings 'inbox').
 // Quyền: Chủ / Quản lý đủ quyền; nhân viên cần quyền "cs" và các quyền cs_* (đặt ở Nhân viên → Phân quyền).
-import { S, sb, ok, $, $$, esc, money, can, isAdmin, toast, fail, openModal, closeModal, modalHead, confirmBox, busy, table, icon, readXlsx, exportXlsx, tierOf, ensure, loadCustomers } from './core.js';
+import { SUPABASE_URL, S, sb, ok, $, $$, esc, money, can, isAdmin, toast, fail, openModal, closeModal, modalHead, confirmBox, busy, table, icon, readXlsx, exportXlsx, tierOf, ensure, loadCustomers } from './core.js';
 
 // ---------- tiện ích ----------
 const camel = o => { if (!o) return o; const r = {}; for (const k in o) r[k.replace(/_([a-z])/g, (m, c) => c.toUpperCase())] = o[k]; return r; };
@@ -23,8 +23,21 @@ const fromDateInput = v => { if (!v) return null; const [y, mo, d] = v.split('-'
 const endOfToday = () => { const d = new Date(); d.setHours(23, 59, 59, 999); return d.getTime(); };
 const initials = n => String(n || '?').trim().split(/\s+/).slice(-2).map(w => w[0]).join('').toUpperCase();
 const avColor = s => ['#02829b', '#2563eb', '#7c3aed', '#b7791f', '#0f766e', '#db2777'][[...String(s || '')].reduce((a, c) => a + c.charCodeAt(0), 0) % 6];
-const PLAT = { fb: ['Facebook', '#1877f2', 'f'], ig: ['Instagram', '#d62976', 'ig'], zalo: ['Zalo', '#0068ff', 'Z'] };
-const platBadge = p => { const x = PLAT[p] || ['?', '#888', '?']; return `<span class="cspb" style="background:${x[1]}" title="${x[0]}">${x[2]}</span>`; };
+const PLAT = { fb: ['Facebook', '#1877f2', 'f'], ig: ['Instagram', '#d62976', 'ig'], zalo: ['Zalo', '#0068ff', 'Z'], manual: ['Nhập tay', '#64748b', '✎'] };
+// Loại kênh nhập tay: [tên, màu, chữ trên huy hiệu, mô tả]
+const MTYPES = {
+  website: ['Khách từ website', '#0f766e', 'W', 'Khách điền form trên website tự vào đây (có mã nhúng form), hoặc nhân viên nhập tay.'],
+  seeding: ['Khách seeding', '#b7791f', 'S', 'Khách tìm được từ hội nhóm, bài đăng, bình luận seeding.'],
+  zalo_personal: ['Zalo cá nhân', '#0068ff', 'z', 'Khách nhắn qua Zalo cá nhân của shop / nhân viên.'],
+  fb_personal: ['Facebook cá nhân', '#1877f2', 'fb', 'Khách nhắn qua Facebook cá nhân, không phải Fanpage.'],
+  hotline: ['Hotline / gọi điện', '#dc2626', '☎', 'Khách gọi điện, để lại số qua hotline.'],
+  shop: ['Khách đến cửa hàng', '#7c3aed', '⌂', 'Khách ghé cửa hàng cần chăm sóc lại.'],
+  other: ['Nguồn khác', '#64748b', '✎', 'TikTok, Shopee, giới thiệu, sự kiện…']
+};
+const mtypeOf = ch => MTYPES[(ch && ch.settings && ch.settings.type) || 'other'] || MTYPES.other;
+const isManual = c => c && c.platform === 'manual';
+const platName = x => !x ? '' : x.platform === 'manual' ? mtypeOf(x.settings ? x : C.channels[x.channelId])[0] : (PLAT[x.platform] || [''])[0];
+const platBadge = (p, chId) => { let x = PLAT[p] || ['?', '#888', '?']; if (p === 'manual') { const t = mtypeOf(C.channels[chId]); x = [t[0], t[1], t[2]]; } return `<span class="cspb" style="background:${x[1]}" title="${x[0]}">${x[2]}</span>`; };
 const DEF_TAGS = [{ name: 'Hỏi giá', color: '#2563eb' }, { name: 'Đã chốt', color: '#16a34a' }, { name: 'Chờ tư vấn', color: '#d97706' }, { name: 'Khách sỉ', color: '#7c3aed' }, { name: 'Bom hàng', color: '#dc2626' }];
 const DEF_QUICK = [{ key: 'chao', text: 'Dạ em chào anh/chị {ten} ạ. Em có thể giúp gì cho anh/chị ạ?' }];
 const PHONE_RE = /(?:\+?84|0)(?:[\s.\-]?\d){9}(?!\d)/g;
@@ -49,7 +62,7 @@ const scopeOK = c => { if (isAdmin()) return true; const sc = (S.me.perms || {})
 const convShown = c => { const ch = C.channels[c.channelId]; return !(ch && ch.removed) && scopeOK(c); };
 function avatar(c, size = '') {
   const n = (c.customer && c.customer.name) || '?', url = c.customer && c.customer.avatar;
-  return `<div class="csav ${size}" style="background:${avColor(n)}">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(initials(n))}</span>${platBadge(c.platform)}</div>`;
+  return `<div class="csav ${size}" style="background:${avColor(n)}">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span>${esc(initials(n))}</span>${platBadge(c.platform, c.channelId)}</div>`;
 }
 let actx;
 function ding() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(actx.destination); o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.35); o.stop(actx.currentTime + 0.36); } catch (e) { /* bỏ qua */ } }
@@ -107,7 +120,7 @@ export async function pageInbox(m, qs) {
   if (!$('.csw', m)) {
     C.cur = null; stopConv();
     m.innerHTML = `<div class="csw${id ? ' open' : ''}">
-      <section class="cslist"><div class="cshead"><div class="row"><h1 class="grow">Hội thoại</h1><select id="csch" class="sm"></select></div>
+      <section class="cslist"><div class="cshead"><div class="row"><h1 class="grow">Hội thoại</h1><button class="btn sm" id="csadd" title="Thêm khách từ website, seeding, Zalo cá nhân…" hidden>+ Thêm khách</button><select id="csch" class="sm"></select></div>
         <div class="srch">${icon('search')}<input id="csq" placeholder="Tìm tên, SĐT, nội dung…" value="${esc(C.f.q)}"></div>
         <div class="cstabs" id="cstabs"></div><select id="cstag" class="sm"></select></div><div class="csitems" id="csitems"></div></section>
       <section class="cschat" id="cschat"><div class="csempty">${icon('chat')}<p>Chọn một hội thoại để bắt đầu</p></div></section>
@@ -115,12 +128,38 @@ export async function pageInbox(m, qs) {
     let t; $('#csq').oninput = e => { clearTimeout(t); t = setTimeout(() => { C.f.q = e.target.value; renderList(); }, 150); };
     $('#csch').onchange = e => { C.f.ch = e.target.value; renderList(); };
     $('#cstag').onchange = e => { C.f.tag = e.target.value; renderList(); };
+    $('#csadd').onclick = () => addLeadForm();
     $('#csitems').onclick = e => { const r = e.target.closest('[data-cid]'); if (r) location.hash = '#/hopthu?c=' + encodeURIComponent(r.dataset.cid); if (e.target.id === 'csmore') { C.lim += 300; loadConvs(); } };
   }
   renderList();
+  const ab = $('#csadd'); if (ab) ab.hidden = !manualChans().length || !(can('cs_reply') || can('cs_custEdit'));
   $('.csw', m).classList.toggle('open', !!id);
   if (id && id !== C.cur) openConv(id);
   if (!id && C.cur) { C.cur = null; stopConv(); $('#cschat').innerHTML = `<div class="csempty">${icon('chat')}<p>Chọn một hội thoại để bắt đầu</p></div>`; $('#csside').innerHTML = ''; }
+}
+const manualChans = () => Object.values(C.channels).filter(ch => ch.platform === 'manual' && !ch.removed && ch.on !== false);
+// Nhân viên thêm 1 khách vào kênh nhập tay (website, seeding, Zalo cá nhân…)
+export function addLeadForm(chId) {
+  const L = manualChans();
+  if (!L.length) return toast(isAdmin() ? 'Chưa có kênh nhập tay. Vào Cài đặt chăm sóc → + Thêm kênh.' : 'Chưa có kênh nhập tay. Nhờ chủ cửa hàng thêm kênh ở Cài đặt chăm sóc.', true);
+  const sh = openModal(`${modalHead('Thêm khách cần chăm sóc')}<form id="ldf" class="mbody">
+    <label class="f"><span>Kênh / nguồn khách</span><select name="ch">${L.map(ch => `<option value="${esc(ch.id)}"${ch.id === chId ? ' selected' : ''}>${esc(mtypeOf(ch)[0])} · ${esc(ch.name)}</option>`).join('')}</select></label>
+    <div class="fgrid"><label class="f"><span>Tên khách</span><input name="name" maxlength="120" autocomplete="off"></label><label class="f"><span>Số điện thoại</span><input name="phone" inputmode="tel" maxlength="20" autocomplete="off"></label></div>
+    <label class="f"><span>Địa chỉ</span><input name="address" maxlength="300"></label>
+    <label class="f"><span>Nhu cầu / nội dung khách hỏi</span><textarea name="text" rows="3" maxlength="2000" placeholder="VD: hỏi giá sỉ siro, xin báo giá 10 thùng…"></textarea></label>
+    ${can('cs_assign') ? `<label class="f"><span>Giao cho</span><select name="assignee"><option value="">Tôi</option>${agents().filter(u => u !== me()).map(u => `<option value="${esc(u)}">${esc(nameOf(u))}</option>`).join('')}</select></label>` : ''}
+    <p class="small mute">Cùng kênh mà trùng số điện thoại thì ghi tiếp vào hội thoại cũ của khách.</p>
+    <div class="mfoot"><button type="button" class="btn" data-close>Hủy</button><button class="btn pri">Thêm khách</button></div></form>`);
+  $('#ldf', sh).onsubmit = async e => {
+    e.preventDefault(); const f = e.target, b = $('.btn.pri', f);
+    if (!f.name.value.trim() && !f.phone.value.trim()) return toast('Nhập tên hoặc số điện thoại khách', true);
+    busy(b, true);
+    try {
+      const { data, error } = await sb.rpc('crm_lead_add', { p: { channel_id: f.ch.value, name: f.name.value.trim(), phone: f.phone.value.trim(), address: f.address.value.trim(), text: f.text.value.trim(), assignee: (f.assignee && f.assignee.value) || '' } });
+      if (error) throw new Error(error.message);
+      closeModal(); toast('Đã thêm khách'); await loadConvs(); location.hash = '#/hopthu?c=' + encodeURIComponent(data);
+    } catch (er) { fail(er); busy(b, false); }
+  };
 }
 const noCs = m => { m.innerHTML = `<div class="page"><div class="card center-t hero"><h2>Bạn chưa được vào mục Chăm sóc khách hàng</h2><p class="mute">Nhờ chủ cửa hàng bật quyền ở Nhân viên → Phân quyền → Chăm sóc khách hàng.</p></div></div>`; };
 function filtered() {
@@ -144,7 +183,7 @@ function filtered() {
 function renderList() {
   const box = $('#csitems'); if (!box) return;
   const chs = Object.values(C.channels).filter(c => !c.removed);
-  $('#csch').innerHTML = '<option value="">Mọi kênh</option>' + chs.map(c => opt(c.id, (PLAT[c.platform] || [''])[0] + ' · ' + c.name, C.f.ch)).join('');
+  $('#csch').innerHTML = '<option value="">Mọi kênh</option>' + chs.map(c => opt(c.id, platName(c) + ' · ' + c.name, C.f.ch)).join('');
   $('#cstag').innerHTML = '<option value="">Mọi thẻ</option>' + tags().map(t => opt(t.name, t.name, C.f.tag)).join('');
   const cnt = k => C.convs.filter(c => k === 'unread' ? c.unread > 0 : k === 'noreply' ? c.needReply : k === 'mine' ? c.assignee === me() : true).length;
   $('#cstabs').innerHTML = [['all', 'Tất cả'], ['unread', 'Chưa đọc', cnt('unread')], ['noreply', 'Chưa trả lời', cnt('noreply')], ['msg', 'Tin nhắn'], ['cmt', 'Bình luận'], ['phone', 'Có SĐT'], ['mine', 'Của tôi', cnt('mine')]]
@@ -182,7 +221,7 @@ function renderHead(c) {
   if (c.unread > 0 && !document.hidden) updConv(c.id, { unread: 0, readAt: now(), readBy: me() }).catch(() => {});
   const canA = can('cs_assign');
   h.innerHTML = `<a href="#/hopthu" class="btn icon csback" title="Quay lại">‹</a>${avatar(c, 'sm')}
-    <div class="grow csn"><b>${esc((c.customer && c.customer.name) || 'Khách')}</b><div class="small mute">${(PLAT[c.platform] || [''])[0]} · ${esc(c.pageName || '')} · ${c.kind === 'cmt' ? 'Bình luận' : 'Tin nhắn'}</div></div>
+    <div class="grow csn"><b>${esc((c.customer && c.customer.name) || 'Khách')}</b><div class="small mute">${platName(c)} · ${esc(c.pageName || '')} · ${c.kind === 'cmt' ? 'Bình luận' : 'Tin nhắn'}</div></div>
     <select id="csasg" class="sm" title="Người phụ trách"${!canA && c.assignee && c.assignee !== me() ? ' disabled' : ''}><option value="">Chưa giao</option>${(canA ? agents() : uniq([me(), c.assignee])).map(u => opt(u, nameOf(u), c.assignee || '')).join('')}</select>
     <button class="btn sm" id="csdone" title="Đánh dấu đã xử lý">${c.needReply ? '✓ Xong' : 'Đã xong'}</button><button class="btn sm csinfo" id="csinfo">Thông tin</button>`;
   $('#csasg').onchange = e => updConv(c.id, { assignee: e.target.value || null }).then(() => toast('Đã giao hội thoại'), er => fail(er));
@@ -221,9 +260,27 @@ function renderMsgs() {
     } catch (er) { fail(er); b.disabled = false; }
   };
 }
+// Khách ở kênh nhập tay không nhắn qua app được: ghi lại việc đã chăm sóc (đã gọi, đã nhắn Zalo…)
+function manualComposer(box, c) {
+  const ph = (c.phones && c.phones[0]) || c.customerPhone || '';
+  box.innerHTML = `<div class="small mute" style="margin-bottom:6px">Khách từ <b>${esc(platName(c))}</b>: liên hệ khách ngoài app${ph && can('cs_phone') ? ` (<a href="tel:${esc(ph)}">gọi ${esc(ph)}</a> · <a href="https://zalo.me/${esc(ph)}" target="_blank" rel="noopener">mở Zalo</a>)` : ''}, rồi ghi lại kết quả chăm sóc ở đây.</div>
+    <div class="csq">${['Đã gọi, khách chưa nghe máy', 'Đã tư vấn, khách hẹn lại', 'Đã gửi báo giá qua Zalo', 'Khách đã chốt đơn'].map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="csrow"><textarea id="cstext" rows="1" placeholder="Ghi chú chăm sóc: đã gọi, khách hẹn thứ 2…"></textarea><button class="btn pri" id="cssend">Lưu ghi chú</button></div>`;
+  const ta = $('#cstext');
+  $('.csq', box).onclick = e => { const b = e.target.closest('[data-t]'); if (b) { ta.value = b.dataset.t; ta.focus(); } };
+  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); save(); } };
+  $('#cssend').onclick = save;
+  async function save() {
+    const text = ta.value.trim(); if (!text || C.sending) return;
+    C.sending = true; $('#cssend').disabled = true;
+    try { const { error } = await sb.rpc('crm_note_add', { p_conv: c.id, p_text: text }); if (error) throw new Error(error.message); ta.value = ''; toast('Đã lưu ghi chú'); } catch (er) { fail(er); }
+    C.sending = false; const b = $('#cssend'); if (b) b.disabled = false;
+  }
+}
 function renderComposer(c) {
   const box = $('#cscomp'); if (!box || !c) return;
   if (!can('cs_reply')) { box.innerHTML = '<p class="mute small center-t">Bạn chỉ được xem, chưa được cấp quyền trả lời khách.</p>'; return; }
+  if (isManual(c)) return manualComposer(box, c);
   const isCmt = c.kind === 'cmt'; if (isCmt && C.mode !== 'private') C.mode = 'reply';
   const win = c.kind === 'msg' && c.lastCustomerAt ? now() - c.lastCustomerAt : 0;
   const warn = c.kind === 'msg' && c.platform !== 'zalo' && win > 24 * 3600e3 ? 'Đã quá 24 giờ từ tin cuối của khách: Facebook có thể chặn tin nhắn này.'
@@ -274,7 +331,7 @@ function renderSide(c) {
   if (box.contains(document.activeElement) && document.activeElement.matches('input,textarea')) return;
   const phones = uniq([c.customerPhone, ...(c.phones || [])]), canP = can('cs_phone'), pc = posCustomerOf(c), tr = pc ? tierOf(pc) : null;
   box.innerHTML = `<button class="btn sm csclose">← Quay lại chat</button>
-    <div class="cssb center-t">${avatar(c, 'lg')}<h3>${esc(c.customerName || (c.customer && c.customer.name) || 'Khách')}</h3><div class="small mute">${(PLAT[c.platform] || [''])[0]} · ${esc(c.pageName || '')}</div><div class="small mute">Bắt đầu ${fmtT(c.createdAt)}</div></div>
+    <div class="cssb center-t">${avatar(c, 'lg')}<h3>${esc(c.customerName || (c.customer && c.customer.name) || 'Khách')}</h3><div class="small mute">${platName(c)} · ${esc(c.pageName || '')}</div><div class="small mute">Bắt đầu ${fmtT(c.createdAt)}</div></div>
     <div class="cssb"><h4>Số điện thoại</h4>${phones.length ? phones.map(p => canP ? `<div class="csph"><a href="tel:${esc(p)}">☎ ${esc(p)}</a><button class="lnk" data-copy="${esc(p)}">Sao chép</button></div>` : `<div class="csph"><span>☎ ${esc(maskP(p))}</span><span class="small mute">ẩn số</span></div>`).join('') : '<p class="small mute">Chưa có. Số khách gửi trong tin nhắn/bình luận sẽ tự hiện ở đây.</p>'}</div>
     <div class="cssb"><h4>Khách trong phần mềm bán hàng</h4>${pc ? `<p><b>${esc(pc.name)}</b> ${tr ? `<span class="bdg tier">${esc(tr.name)}</span>` : ''}<br><span class="small">Đã mua ${money(pc.total_spent || 0)}${pc.debt ? ` · <span class="red">nợ ${money(pc.debt)}</span>` : ''}${pc.points ? ` · ${pc.points} điểm` : ''}</span></p>` : '<p class="small mute">Chưa có khách nào trùng số điện thoại. Khi lên đơn, phần mềm tự tạo khách mới.</p>'}
       ${can('cs_order') && can('ban') ? '<button class="btn pri wide" id="csorder">Lên đơn bán hàng</button>' : ''}</div>
@@ -297,10 +354,10 @@ function renderSide(c) {
       const phone = d.customerPhone || normPhone(phones[0] || ''), name = d.customerName || (c.customer && c.customer.name) || 'Khách';
       let cu = posCustomerOf({ ...c, customerPhone: phone });
       if (!cu && (phone || name)) {
-        const r = await sb.from('bh_customers').insert({ name, phone: phone || '', address: d.address || '', note: 'Từ ' + ((PLAT[c.platform] || [''])[0]) + ' – ' + (c.pageName || '') }).select().single();
+        const r = await sb.from('bh_customers').insert({ name, phone: phone || '', address: d.address || '', note: 'Từ ' + (platName(c)) + ' – ' + (c.pageName || '') }).select().single();
         if (!r.error) { cu = r.data; S.customers.push(cu); }
       }
-      sessionStorage.setItem('tnbh-pos-pre', JSON.stringify({ customer: cu ? cu.id : null, note: `Đơn từ ${(PLAT[c.platform] || [''])[0]} (${c.pageName || ''}) – ${name}`, receiver: name, phone, address: d.address || '' }));
+      sessionStorage.setItem('tnbh-pos-pre', JSON.stringify({ customer: cu ? cu.id : null, note: `Đơn từ ${platName(c)} (${c.pageName || ''}) – ${name}`, receiver: name, phone, address: d.address || '' }));
       location.hash = '#/banhang';
     } catch (er) { fail(er); busy(e.target, false); }
   };
@@ -425,16 +482,15 @@ export async function pageCareReport(m) {
 }
 
 // ======================= CÀI ĐẶT CHĂM SÓC (chủ / quản lý) =======================
-export async function pageCareSettings(m) {
+export async function pageCareSettings(m, qs) {
   if (!isAdmin()) return noCs(m);
   if (!C.started) await startCare();
   await Promise.all([loadCfg(), loadChannels()]);
+  if (qs && qs.get('zalo')) { qs.get('zalo') === 'ok' ? toast('Đã kết nối Zalo OA') : toast('Kết nối Zalo chưa được: ' + (qs.get('msg') || ''), 9000); history.replaceState(null, '', '#/caidatcs'); }
   const chs = Object.values(C.channels).filter(c => !c.removed), ag = inbox().agents || [];
   m.innerHTML = `<div class="page narrow"><div class="phead"><h1>Cài đặt chăm sóc khách hàng</h1></div>
-    <div class="card"><h2>Kênh đã kết nối (${chs.length})</h2>
-      ${chs.map(c => `<div class="cschrow">${platBadge(c.platform)}<div class="grow"><b>${esc(c.name)}</b><div class="small mute">${(PLAT[c.platform] || [''])[0]} · kết nối ${fmtT(c.connectedAt)}${c.on === false ? ' · <b>đang tắt</b>' : ''}</div>${c.error ? `<div class="small red">${esc(c.error)}</div>` : ''}</div></div>`).join('') || '<p class="mute">Chưa có kênh nào.</p>'}
-      <p class="small mute mt">Kết nối thêm Fanpage, tải hội thoại cũ, cài tự động trả lời/ẩn bình luận: làm ở <a href="https://crmthaonguyen.web.app/#caidat" target="_blank" rel="noopener">Thảo Nguyên Inbox → Cài đặt</a> (đăng nhập tài khoản chủ của Inbox). Tin nhắn của mọi kênh tự hiện ở đây.</p>
-      <p class="small mute"><b>Zalo OA:</b> cần tài khoản Zalo Official Account đã xác thực và ứng dụng ở developers.zalo.me. Khi có, báo để kết nối – tin nhắn Zalo sẽ hiện chung trong mục Hội thoại.</p></div>
+    <div class="card"><div class="row"><h2 class="grow">Kênh chăm sóc (${chs.length})</h2><button class="btn pri" id="chAdd">+ Thêm kênh</button></div>
+      <div id="chList">${chs.map(chRow).join('') || '<p class="mute">Chưa có kênh nào. Bấm <b>+ Thêm kênh</b> để thêm Fanpage, Zalo OA, khách từ website, khách seeding…</p>'}</div></div>
     <div class="card"><h2>Tự chia hội thoại mới</h2><label class="chk"><input type="checkbox" id="aaOn"${inbox().autoAssign ? ' checked' : ''}> Tự giao hội thoại mới lần lượt cho các nhân viên được chọn</label>
       <div class="pills mt">${agents().map(u => `<label class="pill"><input type="checkbox" data-ag="${esc(u)}"${ag.includes(u) ? ' checked' : ''}> ${esc(nameOf(u))}</label>`).join('') || '<span class="mute small">Chưa có nhân viên nào có quyền Chăm sóc khách hàng.</span>'}</div>
       <p class="small mute">Chỉ hiện nhân viên đã được bật quyền "Chăm sóc khách hàng" ở Nhân viên → Phân quyền.</p><div class="mfoot"><button class="btn pri" id="aaSave">Lưu</button></div></div>
@@ -443,9 +499,167 @@ export async function pageCareSettings(m) {
     <div class="card"><h2>Mốc chăm sóc</h2><div class="fgrid"><label class="f"><span>Khách lâu chưa liên hệ sau (ngày)</span><input id="cdays" inputmode="numeric" value="${careDays()}"></label><label class="f"><span>Trả lời trễ khi quá (phút)</span><input id="lmin" inputmode="numeric" value="${Number(inbox().lateMin) || 15}"></label></div><div class="mfoot"><button class="btn pri" id="mcSave">Lưu</button></div></div>
     <div class="card"><h2>Thông báo trên máy này</h2><p class="small mute">Bật để máy kêu và hiện thông báo khi có tin nhắn mới (lúc phần mềm đang mở).</p><button class="btn" id="noti">Bật thông báo</button></div></div>`;
   const saved = () => toast('Đã lưu');
+  $('#chAdd').onclick = () => addChannelMenu(m);
+  $('#chList').onclick = e => { const b = e.target.closest('[data-cha]'); if (b) chAction(m, b.dataset.cha, b.dataset.id, b); };
   $('#aaSave').onclick = () => saveInbox({ autoAssign: $('#aaOn').checked, agents: $$('[data-ag]:checked', m).map(x => x.dataset.ag) }).then(saved, fail);
   $('#tagsSave').onclick = () => { const L = $('#tagsTa').value.split('\n').map(l => l.split('|').map(s => s.trim())).filter(x => x[0]).map(([name, color]) => ({ name, color: /^#[0-9a-f]{3,6}$/i.test(color || '') ? color : '#64748b' })); saveInbox({ tags: L }).then(saved, fail); };
   $('#quickSave').onclick = () => { const L = $('#quickTa').value.split('\n').map(l => { const i = l.indexOf('|'); return i < 0 ? null : { key: l.slice(0, i).trim().replace(/^\//, '').replace(/\s+/g, ''), text: l.slice(i + 1).trim() }; }).filter(x => x && x.key && x.text); saveInbox({ quick: L }).then(saved, fail); };
   $('#mcSave').onclick = () => saveInbox({ careDays: Math.max(1, parseInt($('#cdays').value) || 30), lateMin: Math.max(1, Math.min(1440, parseInt($('#lmin').value) || 15)) }).then(saved, fail);
   $('#noti').onclick = () => { if (!('Notification' in window)) return toast('Trình duyệt này không hỗ trợ thông báo', true); Notification.requestPermission().then(p => toast(p === 'granted' ? 'Đã bật thông báo' : 'Bạn chưa cho phép thông báo', p !== 'granted')); };
+}
+
+// ======================= THÊM KÊNH =======================
+const isOwner = () => S.me && S.me.role === 'owner';
+function chRow(ch) {
+  const man = ch.platform === 'manual', t = man ? mtypeOf(ch) : null;
+  const acts = man ? `${ch.settings && ch.settings.type === 'website' ? '<button class="btn sm" data-cha="embed" data-id="' + esc(ch.id) + '">Mã nhúng form</button>' : ''}<button class="btn sm" data-cha="lead" data-id="${esc(ch.id)}">+ Khách</button><button class="btn sm" data-cha="rename" data-id="${esc(ch.id)}">Đổi tên</button><button class="btn sm" data-cha="toggle" data-id="${esc(ch.id)}">${ch.on === false ? 'Bật' : 'Tắt'}</button><button class="btn sm" data-cha="del" data-id="${esc(ch.id)}">Gỡ</button>`
+    : `${ch.platform === 'zalo' ? `<button class="btn sm" data-cha="zalo" data-id="${esc(ch.id)}">Kết nối lại</button>` : ''}<button class="btn sm" data-cha="sync" data-id="${esc(ch.id)}">Tải hội thoại cũ</button>${isOwner() ? `<button class="btn sm" data-cha="unlink" data-id="${esc(ch.id)}">Gỡ</button>` : ''}`;
+  return `<div class="cschrow">${platBadge(ch.platform, ch.id)}<div class="grow"><b>${esc(ch.name)}</b><div class="small mute">${esc(man ? t[0] : platName(ch))} · thêm ${fmtT(ch.connectedAt)}${ch.connectedBy ? ' bởi ' + esc(nameOf(ch.connectedBy)) : ''}${ch.on === false ? ' · <b>đang tắt</b>' : ''}</div>${ch.error ? `<div class="small red">${esc(ch.error)}</div>` : ''}</div><div class="chacts">${acts}</div></div>`;
+}
+function addChannelMenu(m) {
+  const sh = openModal(`${modalHead('Thêm kênh chăm sóc')}<div class="mbody">
+    <p class="small mute">Kênh kết nối tự động: tin nhắn khách tự về đây, nhân viên trả lời ngay trong phần mềm.</p>
+    <div class="chpick">
+      <button class="chopt" data-k="fb">${platBadge('fb')}<b>Fanpage Facebook + Instagram</b><span>Đăng nhập Facebook, chọn Fanpage cần chăm sóc. Instagram gắn với Fanpage cũng tự thêm.</span></button>
+      <button class="chopt" data-k="zalo">${platBadge('zalo')}<b>Zalo Official Account (OA)</b><span>Cần Zalo OA đã xác thực và ứng dụng Zalo của shop.</span></button>
+    </div>
+    <p class="small mute mt">Kênh nhập tay: nhân viên tự thêm khách và ghi lại việc chăm sóc (kênh Website còn nhận khách tự động từ form).</p>
+    <div class="chpick">${Object.entries(MTYPES).map(([k, t]) => `<button class="chopt" data-k="m:${k}"><span class="cspb" style="background:${t[1]}">${t[2]}</span><b>${esc(t[0])}</b><span>${esc(t[3])}</span></button>`).join('')}</div></div>`, { wide: true });
+  $$('.chopt', sh).forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'fb') { closeModal(); connectFacebook(m); }
+    else if (k === 'zalo') { closeModal(); connectZalo(); }
+    else { closeModal(); manualChannelForm(m, k.slice(2)); }
+  });
+}
+function manualChannelForm(m, type) {
+  const t = MTYPES[type];
+  const sh = openModal(`${modalHead('Thêm kênh: ' + t[0])}<form id="mcf" class="mbody">
+    <label class="f"><span>Tên kênh (để nhân viên nhận ra)</span><input name="name" maxlength="80" required value="${esc(t[0])}" placeholder="VD: Website thaonguyen.vn, Seeding nhóm Pha chế…"></label>
+    <p class="small mute">${esc(t[3])}</p>
+    <div class="mfoot"><button type="button" class="btn" data-close>Hủy</button><button class="btn pri">Thêm kênh</button></div></form>`);
+  $('#mcf', sh).onsubmit = async e => {
+    e.preventDefault(); const b = $('.btn.pri', e.target); busy(b, true);
+    try {
+      const { data, error } = await sb.rpc('crm_channel_add', { p: { name: e.target.name.value.trim(), type } });
+      if (error) throw new Error(error.message);
+      closeModal(); toast('Đã thêm kênh'); await loadChannels(); await pageCareSettings(m);
+      if (type === 'website') embedCode(data.id);
+    } catch (er) { fail(er); busy(b, false); }
+  };
+}
+async function chAction(m, a, id, btn) {
+  const ch = C.channels[id]; if (!ch) return;
+  try {
+    if (a === 'lead') return addLeadForm(id);
+    if (a === 'embed') return embedCode(id);
+    if (a === 'zalo') return connectZalo();
+    if (a === 'rename') {
+      const sh = openModal(`${modalHead('Đổi tên kênh')}<form id="rnf" class="mbody"><label class="f"><span>Tên kênh</span><input name="name" maxlength="80" required value="${esc(ch.name)}"></label><div class="mfoot"><button type="button" class="btn" data-close>Hủy</button><button class="btn pri">Lưu</button></div></form>`);
+      $('#rnf', sh).onsubmit = async e => { e.preventDefault(); const { error } = await sb.rpc('crm_channel_set', { p: { id, name: e.target.name.value.trim() } }); if (error) return fail(new Error(error.message)); closeModal(); toast('Đã lưu'); await loadChannels(); pageCareSettings(m); };
+      return;
+    }
+    if (a === 'toggle') { const { error } = await sb.rpc('crm_channel_set', { p: { id, on: ch.on === false } }); if (error) throw new Error(error.message); }
+    if (a === 'del') {
+      if (!await confirmBox(`Gỡ kênh "${ch.name}"? Hội thoại cũ vẫn giữ để tra lại, nhưng không thêm khách mới vào kênh này được nữa.`, 'Gỡ kênh')) return;
+      const { error } = await sb.rpc('crm_channel_set', { p: { id, removed: true, on: false } }); if (error) throw new Error(error.message);
+    }
+    if (a === 'unlink') {
+      if (!await confirmBox(`Gỡ kết nối "${ch.name}"? Phần mềm sẽ không nhận tin mới từ kênh này nữa (hội thoại cũ vẫn giữ).`, 'Gỡ kết nối')) return;
+      await inboxApi('removeChannel', { channelId: id });
+    }
+    if (a === 'sync') {
+      busy(btn, true); let cursor = null, convs = 0, msgs = 0;
+      for (let i = 0; i < 50; i++) { const r = await inboxApi('syncHistory', { channelId: id, cursor }); convs += r.convs; msgs += r.msgs; btn.textContent = `Đang tải… ${convs} hội thoại`; if (r.done) break; cursor = r.next; }
+      toast(`Đã tải ${convs} hội thoại, ${msgs} tin mới`); await loadConvs();
+    }
+    await loadChannels(); pageCareSettings(m);
+  } catch (er) { fail(er); if (btn) busy(btn, false); }
+}
+// Mã nhúng form "Để lại thông tin" cho website: dán vào trang web, khách điền là tự vào hộp thư
+async function embedCode(id) {
+  let key; try { const { data, error } = await sb.rpc('crm_channel_key', { p_id: id }); if (error) throw new Error(error.message); key = data; } catch (er) { return fail(er); }
+  if (!key) return toast('Kênh này chưa có mã. Hãy gỡ và thêm lại kênh Website.', true);
+  const url = SUPABASE_URL;
+  const ep = `${url.replace(/\/$/, '')}/functions/v1/inbox/lead/${encodeURIComponent(id)}`;
+  const html = `<!-- Form nhận khách – Thảo Nguyên -->
+<form id="tn-lead" style="max-width:420px;display:grid;gap:8px;font-family:sans-serif">
+  <input name="name" placeholder="Họ tên" required style="padding:10px;border:1px solid #ccc;border-radius:8px">
+  <input name="phone" placeholder="Số điện thoại" required inputmode="tel" style="padding:10px;border:1px solid #ccc;border-radius:8px">
+  <textarea name="message" placeholder="Bạn cần tư vấn gì?" rows="3" style="padding:10px;border:1px solid #ccc;border-radius:8px"></textarea>
+  <input name="website" tabindex="-1" autocomplete="off" style="display:none">
+  <button style="padding:12px;border:0;border-radius:8px;background:#02829b;color:#fff;font-weight:700">Gửi thông tin</button>
+  <div class="tn-msg" style="font-size:14px"></div>
+</form>
+<script>
+document.getElementById('tn-lead').addEventListener('submit', function (e) {
+  e.preventDefault(); var f = e.target, m = f.querySelector('.tn-msg'), d = Object.fromEntries(new FormData(f));
+  d.key = '${key}'; d.page = location.href; m.textContent = 'Đang gửi…';
+  fetch('${ep}', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) })
+    .then(function (r) { return r.json(); }).then(function (j) { m.textContent = j.error || j.message; if (!j.error) f.reset(); })
+    .catch(function () { m.textContent = 'Không gửi được, vui lòng thử lại.'; });
+});
+</script>`;
+  const sh = openModal(`${modalHead('Mã nhúng form cho website')}<div class="mbody">
+    <p class="small">Dán đoạn mã dưới đây vào trang web (chỗ muốn hiện form). Khách điền <b>họ tên + số điện thoại</b> là tự hiện trong <b>Hội thoại</b>, tự chia cho nhân viên như tin Facebook.</p>
+    <textarea id="emb" rows="12" readonly style="font-family:monospace;font-size:11px">${esc(html)}</textarea>
+    <details class="mt"><summary class="small">Dùng form có sẵn (Ladipage, WordPress…)?</summary><p class="small mute">Cho form gửi (POST) tới địa chỉ:<br><code style="word-break:break-all">${esc(ep)}</code><br>với các trường <code>name</code>, <code>phone</code>, <code>message</code>, <code>key</code> = <code>${esc(key)}</code>.</p></details>
+    <div class="mfoot"><button class="btn pri" id="embCopy">Chép mã</button></div></div>`, { wide: true });
+  $('#embCopy', sh).onclick = () => { const ta = $('#emb', sh); ta.select(); (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(() => toast('Đã chép mã'), () => { document.execCommand('copy'); toast('Đã chép mã'); }); };
+}
+// ---------- Fanpage Facebook ----------
+let SRV = null;
+async function srvConfig() { if (SRV) return SRV; try { const url = SUPABASE_URL.replace(/\/$/, ''); SRV = await (await fetch(url + '/functions/v1/inbox/config')).json(); } catch (e) { SRV = {}; } return SRV; }
+function loadFbSdk(appId) {
+  return new Promise((res, rej) => {
+    if (window.FB) return res(window.FB);
+    window.fbAsyncInit = () => { window.FB.init({ appId, cookie: false, xfbml: false, version: 'v21.0' }); res(window.FB); };
+    const s = document.createElement('script'); s.src = 'https://connect.facebook.net/vi_VN/sdk.js'; s.async = true; s.onerror = () => rej(new Error('Không tải được Facebook (kiểm tra mạng)'));
+    document.head.appendChild(s);
+  });
+}
+async function connectFacebook(m) {
+  const cfg = await srvConfig();
+  if (!cfg.fbAppId) return appKeysForm('fb');
+  try {
+    const FB = await loadFbSdk(cfg.fbAppId);
+    FB.login(resp => {
+      if (!resp.authResponse) return toast('Bạn chưa cấp quyền Facebook', true);
+      toast('Đang kết nối các Fanpage…', 10000);
+      inboxApi('connectFb', { userToken: resp.authResponse.accessToken }).then(async r => {
+        await loadChannels(); pageCareSettings(m);
+        const L = r.pages || [];
+        openModal(`${modalHead('Đã kết nối ' + L.length + ' Fanpage')}<div class="mbody"><ul>${L.map(p => `<li><b>${esc(p.name)}</b>${p.ig ? ' + Instagram @' + esc(p.ig) : ''} ${p.ok ? '✅' : '<span class="red">⚠ ' + esc(p.err || '') + '</span>'}</li>`).join('') || '<li>Không có Fanpage nào. Khi Facebook hỏi, hãy chọn các Fanpage cần chăm sóc.</li>'}</ul>
+          <p class="small mute">Bấm "Tải hội thoại cũ" ở từng Fanpage để lấy tin nhắn trước đây.</p></div>`);
+      }).catch(fail);
+    }, cfg.fbConfig ? { config_id: cfg.fbConfig } : { scope: 'pages_show_list,pages_messaging,pages_manage_metadata,pages_read_engagement,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_manage_messages,instagram_manage_comments,business_management', return_scopes: true });
+  } catch (e) { fail(e); }
+}
+// ---------- Zalo OA ----------
+async function connectZalo() {
+  const cfg = await srvConfig();
+  if (!cfg.zalo) return appKeysForm('zalo');
+  try { const r = await inboxApi('zaloConnectUrl', { from: 'pos' }); location.href = r.url; } catch (e) { fail(e); }
+}
+// ---------- Khóa ứng dụng (chỉ Chủ nhập, ô trống = giữ nguyên) ----------
+const AKEYS = {
+  fb: [['FB_APP_ID', 'App ID'], ['FB_APP_SECRET', 'App Secret'], ['FB_LOGIN_CONFIG', 'Mã cấu hình đăng nhập (Configuration ID) – không bắt buộc']],
+  zalo: [['ZALO_APP_ID', 'Zalo – App ID'], ['ZALO_APP_SECRET', 'Zalo – Khóa bí mật của ứng dụng'], ['ZALO_OA_SECRET', 'Zalo – OA Secret Key (kiểm tra webhook)'], ['ZALO_VERIFY', 'Mã xác thực tên miền (không bắt buộc)'], ['RELAY_URL', 'Địa chỉ trạm trung chuyển (không bắt buộc)']]
+};
+async function appKeysForm(kind) {
+  if (!isOwner()) return toast('Chưa cài ứng dụng ' + (kind === 'fb' ? 'Facebook' : 'Zalo') + '. Nhờ tài khoản Chủ vào đây để cài.', true);
+  let st = {}; try { st = await inboxApi('appKeysStatus'); } catch (e) { return fail(e); }
+  const base = SUPABASE_URL.replace(/\/$/, '') + '/functions/v1/inbox';
+  const guide = kind === 'fb'
+    ? `<ol class="small"><li>Vào <b>developers.facebook.com</b> → ứng dụng của shop → Cài đặt → Cơ bản: chép <b>App ID</b> và <b>App Secret</b> vào ô dưới.</li><li>Ở <b>Đăng nhập bằng Facebook → Cài đặt</b>, thêm tên miền <code>banhangthaonguyen.web.app</code> vào "Tên miền được phép cho SDK JavaScript".</li><li>Webhook (Messenger → Cài đặt): địa chỉ <code style="word-break:break-all">${esc(base)}/webhook/facebook</code>.</li></ol>`
+    : `<ol class="small"><li>Cần <b>Zalo OA đã xác thực</b>. Vào <b>developers.zalo.me</b> → tạo ứng dụng → liên kết với OA.</li><li>Chép <b>App ID</b>, <b>Khóa bí mật</b> (Secret Key) và <b>OA Secret Key</b> (mục Webhook) vào ô dưới.</li><li>Ở mục <b>Official Account → Callback URL</b>, điền: <code style="word-break:break-all">${esc(base)}/zalo/callback</code></li><li>Ở mục <b>Webhook</b>, điền: <code style="word-break:break-all">${esc(base)}/webhook/zalo</code> và bật các sự kiện "người dùng gửi tin nhắn", "OA gửi tin nhắn".</li><li>Nếu Zalo bắt xác thực tên miền mà không xác thực được, nhắn em để làm trạm trung chuyển.</li></ol>`;
+  const sh = openModal(`${modalHead('Cài ứng dụng ' + (kind === 'fb' ? 'Facebook' : 'Zalo'))}<form id="akf" class="mbody" autocomplete="off">${guide}
+    ${AKEYS[kind].map(([k, l]) => `<label class="f"><span>${esc(l)} ${st[k] && st[k].set ? '<b class="green">✓ đã nhập</b>' : '<b class="red">chưa có</b>'}</span><input name="${k}" ${/SECRET/.test(k) ? 'type="password"' : ''} placeholder="${st[k] && st[k].set ? (esc(st[k].hint) || 'Để trống = giữ nguyên') : ''}" autocomplete="new-password"></label>`).join('')}
+    <p class="small mute">Khóa được cất trên máy chủ, nhân viên không xem được. Ô để trống = giữ nguyên khóa cũ.</p>
+    <div class="mfoot"><button type="button" class="btn" data-close>Đóng</button><button class="btn pri">Lưu khóa</button></div></form>`, { wide: true });
+  $('#akf', sh).onsubmit = async e => {
+    e.preventDefault(); const b = $('.btn.pri', e.target); busy(b, true);
+    const keys = {}; AKEYS[kind].forEach(([k]) => { const v = e.target[k].value.trim(); if (v) keys[k] = v; });
+    try { await inboxApi('saveAppKeys', { keys }); SRV = null; closeModal(); toast('Đã lưu khóa. Bấm + Thêm kênh để kết nối.'); } catch (er) { fail(er); busy(b, false); }
+  };
 }
