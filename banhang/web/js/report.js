@@ -2,7 +2,9 @@
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName } from './core.js';
 
 const RV = { kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
-const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho']];
+const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho'], ['xnt', 'Xuất nhập tồn']];
+let XNT = {};
+const MK = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
 const TIMES = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['week', 'Tuần này'], ['lastweek', 'Tuần trước'], ['7d', '7 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['30d', '30 ngày qua'], ['quarter', 'Quý này'], ['lastquarter', 'Quý trước'], ['year', 'Năm nay'], ['lastyear', 'Năm trước'], ['custom', 'Tùy chỉnh']];
 const sumBy = (l, f) => l.reduce((s, r) => s + (+f(r) || 0), 0);
 
@@ -107,6 +109,29 @@ export async function pageReport(m, qs) {
       html = `<div class="kpis"><div class="kpi"><span>Số mặt hàng</span><b>${k.items}</b></div><div class="kpi"><span>Tổng số lượng tồn</span><b>${qtyF(k.qty)}</b></div>${gv ? `<div class="kpi main"><span>Giá trị tồn (giá vốn)</span><b>${money(k.value)}</b></div>` : ''}<div class="kpi"><span>Giá trị tồn (giá bán)</span><b>${money(k.retail)}</b></div><div class="kpi"><span>Xuất hủy trong kỳ</span><b>${money(R2.writeoff)}</b></div></div>`
         + card('Hàng dưới định mức tồn', table(low, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'Tồn kho', n: 1, r: p => `<span class="red">${qtyF(p.stock)}</span>` }, { t: 'Định mức', n: 1, r: p => qtyF(p.min_stock) }], { empty: 'Không có hàng dưới định mức' }).html);
       X = S.products.filter(p => p.track_stock).map(p => ({ 'Mã hàng': p.code, 'Tên hàng': p.name, 'Tồn kho': +p.stock, ...(gv ? { 'Giá vốn': p.cost, 'Giá trị tồn': p.cost * p.stock } : {}), 'Giá bán': p.price }));
+    }
+    else if (RV.kind === 'xnt') {
+      const key = RV.from + '|' + RV.to + '|' + (S.multi ? S.rb : '');
+      if (XNT.key !== key) {
+        html = '<div class="center"><div class="spin"></div></div>';
+        after = () => rpc('bh_stock_report', { p_from: RV.from, p_to: RV.to, p_branch: S.multi ? S.rb : null }).then(r => { XNT = { key, rows: r || [] }; draw(); }).catch(e => { $('#rbody').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+      } else {
+        const rows = XNT.rows.filter(r => !RV.cust || norm(r.name + ' ' + r.code).includes(norm(RV.cust))), c = r => +r.cost || 0;
+        const tq = f => sumBy(rows, f);
+        const cols = [{ t: 'Mã hàng', r: r => esc(r.code) }, { t: 'Tên hàng', r: r => esc(r.name) }, { t: 'ĐVT', r: r => esc(r.unit || '') },
+          { t: 'Tồn đầu kỳ', n: 1, r: r => qtyF(r.open) }, gv && { t: 'Giá trị đầu kỳ', n: 1, r: r => money(Math.round(r.open * c(r))) },
+          { t: 'SL nhập', n: 1, r: r => `<span class="green">${qtyF(r.qin)}</span>` }, gv && { t: 'Giá trị nhập', n: 1, r: r => money(Math.round(r.qin * c(r))) },
+          { t: 'SL xuất', n: 1, r: r => `<span class="red">${qtyF(r.qout)}</span>` }, gv && { t: 'Giá trị xuất', n: 1, r: r => money(Math.round(r.qout * c(r))) },
+          { t: 'Tồn cuối kỳ', n: 1, r: r => `<b>${qtyF(r.close)}</b>` }, gv && { t: 'Giá trị cuối kỳ', n: 1, r: r => `<b>${money(Math.round(r.close * c(r)))}</b>` }].filter(Boolean);
+        const foot = [`${rows.length} mặt hàng`, '', '', qtyF(tq(r => r.open)), ...(gv ? [money(tq(r => Math.round(r.open * c(r))))] : []), qtyF(tq(r => r.qin)), ...(gv ? [money(tq(r => Math.round(r.qin * c(r))))] : []),
+          qtyF(tq(r => r.qout)), ...(gv ? [money(tq(r => Math.round(r.qout * c(r))))] : []), qtyF(tq(r => r.close)), ...(gv ? [money(tq(r => Math.round(r.close * c(r))))] : [])];
+        const kinds = {}; rows.forEach(r => Object.entries(r.kinds || {}).forEach(([k, v]) => { kinds[k] = (kinds[k] || 0) + +v; }));
+        const kl = Object.entries(kinds).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
+        html = `<div class="kpis"><div class="kpi"><span>Tồn đầu kỳ</span><b>${qtyF(tq(r => r.open))}</b></div><div class="kpi"><span>Nhập trong kỳ</span><b class="green">${qtyF(tq(r => r.qin))}</b></div><div class="kpi"><span>Xuất trong kỳ</span><b class="red">${qtyF(tq(r => r.qout))}</b></div><div class="kpi main"><span>Tồn cuối kỳ</span><b>${qtyF(tq(r => r.close))}</b>${gv ? `<small>Giá trị ${money(tq(r => Math.round(r.close * c(r))))}</small>` : ''}</div></div>`
+          + card('Xuất – nhập – tồn theo hàng hóa', table(rows, cols, { empty: 'Không có biến động kho trong kỳ', limit: 3000, foot }).html + (gv ? '<p class="mute small">Giá trị tính theo giá vốn hiện tại.</p>' : ''))
+          + (kl.length ? card('Theo loại giao dịch', table(kl, [{ t: 'Loại giao dịch', r: x => esc(MK[x[0]] || x[0]) }, { t: 'Số lượng', n: 1, r: x => `<span class="${x[1] < 0 ? 'red' : 'green'}">${x[1] > 0 ? '+' : ''}${qtyF(x[1])}</span>` }]).html) : '');
+        X = rows.map(r => ({ 'Mã hàng': r.code, 'Tên hàng': r.name, 'ĐVT': r.unit, 'Tồn đầu kỳ': +r.open, 'SL nhập': +r.qin, 'SL xuất': +r.qout, 'Tồn cuối kỳ': +r.close, ...(gv ? { 'Giá vốn': c(r), 'Giá trị cuối kỳ': Math.round(r.close * c(r)) } : {}) }));
+      }
     }
     $('#rbody').innerHTML = html; if (after) after();
   }

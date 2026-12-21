@@ -1,4 +1,5 @@
 import { pickSerials } from './goods.js';
+import { newRef, isNetErr, queueSale, badgeQ, offlineBox, syncQ, showCart, showThanks, openCustomerScreen } from './more3.js';
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
 import { tierOf } from './core.js';
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl } from './core.js';
@@ -85,7 +86,7 @@ export async function renderPOS(main) {
     <header class="ptop">
       <div class="srch psrch">${icon('search')}<input id="psq" placeholder="Tìm hàng hóa (F3)" autocomplete="off" enterkeyhint="search"><button class="sbtn" id="pscan" title="Quét mã vạch">${icon('scan')}</button></div>
       <div class="ptabs" id="ptabs"></div>
-      <div class="pright"><span class="puser">${esc(S.me.name)}</span><button class="pbtn" id="pmenu" title="Menu">${icon('menu')}</button></div>
+      <div class="pright"><button class="pbtn offq" hidden title="Hóa đơn bán lúc mất mạng"></button><span class="puser">${esc(S.me.name)}</span><button class="pbtn" id="pmenu" title="Menu">${icon('menu')}</button></div>
     </header>
     <section class="posl"><div class="pmodes-m chips" id="pmodesM"></div><div class="cart" id="cart"></div><div id="pgridL"></div>
       <div class="pbottom"><input id="pnote" placeholder="Ghi chú đơn hàng"><div class="pmodes" id="pmodes"></div></div></section>
@@ -106,7 +107,9 @@ export async function renderPOS(main) {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>
       <a href="#/vandon">${icon('truck')}<span>Vận đơn</span></a><a href="#/trahang">${icon('undo')}<span>Trả hàng</span></a>${can('baocao') ? `<a href="#/baocao?t=cuoingay">${icon('chart')}<span>Báo cáo cuối ngày</span></a>` : ''}
-      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a></div>`);
+      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a><a href="#" id="mkhach">${icon('users')}<span>Màn hình khách</span></a><a href="#" id="moff">${icon('upload')}<span>Hóa đơn chờ đồng bộ</span></a></div>`);
+    $('#mkhach', sh).onclick = e => { e.preventDefault(); openCustomerScreen(); };
+    $('#moff', sh).onclick = e => { e.preventDefault(); setTimeout(offlineBox, 50); };
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
     $('#mclock', sh).onclick = e => { e.preventDefault(); import('./staff.js').then(x => x.clockBox()); };
   };
@@ -121,6 +124,7 @@ export async function renderPOS(main) {
   document.addEventListener('keydown', keyHandler);
   clearInterval(clockT); clockT = setInterval(() => { const c = $('#pclock'); if (!c) return clearInterval(clockT); c.textContent = new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }); }, 30000);
   drawAll();
+  $$('.offq').forEach(b => { b.onclick = offlineBox; }); badgeQ(); syncQ();
   if (matchMedia('(pointer:fine)').matches) q.focus();
 }
 const byCode = v => { const n = String(v || '').trim().toUpperCase(); if (!n) return null; return S.products.find(p => p.active && (p.barcode && p.barcode.toUpperCase() === n || p.code === n)); };
@@ -216,7 +220,7 @@ function drawGrid(box) {
 // ---------- bảng bên phải ----------
 function custHtml(t) {
   const cust = t.customer ? S.customers.find(x => x.id === t.customer) : null;
-  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b>${(() => { const tr = tierOf(cust); return tr ? ` <span class="bdg tier">${esc(tr.name)}${tr.pct ? ' −' + tr.pct + '%' : ''}</span>` : ''; })()}<div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}</div></div><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
+  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b>${(() => { const tr = tierOf(cust); return tr ? ` <span class="bdg tier">${esc(tr.name)}${tr.pct ? ' −' + tr.pct + '%' : ''}</span>` : ''; })()}<div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}${cust.debt_limit != null ? ` · Hạn mức: ${money(cust.debt_limit)}` : ''}</div></div><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
     : `<div class="srch grow">${icon('user')}<input id="pcust" placeholder="Tìm khách hàng (F4)" autocomplete="off"></div><button class="btn icon" id="cadd" title="Thêm khách hàng">+</button>`}</div>
     ${PB.length ? `<select id="ppb" class="wide"><option value="">Bảng giá chung</option>${PB.map(b => `<option value="${b.id}"${t.pricebook === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : ''}`;
 }
@@ -255,6 +259,7 @@ function deliveryHtml(t) {
 function drawRight() {
   refreshPromo();
   const t = T(), c = calc(t), el = $('#posr'), dh = t.type === 'dh';
+  try { showCart(t, c); } catch (e) { /* bỏ qua */ }
   const head = `<div class="prhead"><div><b>${esc(S.me.name)}</b><div class="mute small" id="pclock">${new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div></div><button class="x pclose" id="prclose" aria-label="Đóng">×</button></div>`;
   const btn = `<button class="btn pri xl" id="ppay"${t.items.length ? '' : ' disabled'}>${dh ? (t.order_id ? 'CẬP NHẬT ĐẶT HÀNG' : 'ĐẶT HÀNG') : 'THANH TOÁN'} <small>F9</small></button>`;
   const printChk = `<label class="chk small"><input type="checkbox" id="pprint"${P.print ? ' checked' : ''}> In ${dh ? 'phiếu' : 'hóa đơn'} sau khi ${dh ? 'lưu' : 'thanh toán'}</label>`;
@@ -335,17 +340,29 @@ async function pay() {
   try {
     let r;
     if (dh) r = await rpc('bh_order_save', { p: { id: t.order_id, items, customer_id: t.customer, discount: c.disc, deposit: c.paid, method: t.method, note: t.note || '', delivery, pricebook_id: t.pricebook } });
-    else r = await rpc('bh_checkout', { p: { items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery,
-      use_promo: t.use_promo !== false, voucher: t.voucher || '', points_used: c.pts || 0, surcharges: t.surcharges || [], payments: t.payments ? t.payments.filter(x => x.amount > 0) : null } });
+    else {
+      if (!t.client_ref) { t.client_ref = newRef(); save(); }
+      const payload = { client_ref: t.client_ref, items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery,
+        use_promo: t.use_promo !== false, voucher: t.voucher || '', points_used: c.pts || 0, surcharges: t.surcharges || [], payments: t.payments ? t.payments.filter(x => x.amount > 0) : null };
+      try { r = await rpc('bh_checkout', { p: payload }); }
+      catch (e) {
+        if (!isNetErr(e)) throw e;
+        const cu = S.customers.find(x => x.id === t.customer);
+        r = { code: queueSale(payload, { total: c.need, customer: cu ? cu.name : 'Khách lẻ' }), total: c.need, offline: true };
+      }
+    }
     if (!dh) t.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p && p.track_stock) p.stock = +(p.stock - i.qty * (i.rate || 1)).toFixed(3); });
     if (P.print) {
       if (dh) printHtml(orderHtml(t, c, r.code), { size: S.shop.paper || '80mm' });
+      else if (r.offline) printHtml(orderHtml(t, c, r.code, 'HÓA ĐƠN BÁN HÀNG', 'Hóa đơn tạm – sẽ được ghi vào hệ thống khi có mạng'), { size: S.shop.paper || '80mm' });
       else {
         const inv = ok(await sb.from('bh_invoices').select('*').eq('id', r.id).single()), its = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', r.id).order('id'));
         const cu = S.customers.find(x => x.id === inv.customer_id); inv.given = c.paid + (t.deposit || 0); inv.customer_phone = cu ? cu.phone : '';
         printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm' });
       }
     }
+    if (!dh) showThanks(r.total);
+    if (r.offline) toast(`Mất mạng – đã lưu hóa đơn tạm ${r.code} trên máy, sẽ tự gửi khi có mạng`, true); else
     toast(dh ? `Đã lưu phiếu đặt ${r.code}` : `Đã thanh toán ${r.code} – ${money(r.total)} đ${r.cod ? ` (thu hộ ${money(r.cod)})` : ''}${r.points ? ` · khách được +${r.points} điểm` : ''}`);
     if (document.querySelector('.modal #ppay')) closeModal();
     const type = t.type; P.tabs.splice(P.cur, 1);
@@ -357,9 +374,9 @@ async function pay() {
     if (matchMedia('(pointer:fine)').matches) $('#psq').focus();
   } catch (e) { fail(e); busy(btn, false); } finally { paying = false; }
 }
-function orderHtml(t, c, code) {
+function orderHtml(t, c, code, title = 'PHIẾU ĐẶT HÀNG', note = '') {
   const cu = S.customers.find(x => x.id === t.customer), sh = S.shop;
-  return `<h1>${esc(sh.name || 'Cửa hàng')}</h1>${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}<div class="line"></div><div class="c b big">PHIẾU ĐẶT HÀNG</div><div class="c s">Số: ${esc(code)} – ${new Date().toLocaleString('vi-VN')}</div>
+  return `<h1>${esc(sh.name || 'Cửa hàng')}</h1>${sh.address ? `<div class="c s">${esc(sh.address)}</div>` : ''}${sh.phone ? `<div class="c s">ĐT: ${esc(sh.phone)}</div>` : ''}<div class="line"></div><div class="c b big">${title}</div>${note ? `<div class="c s">${esc(note)}</div>` : ''}<div class="c s">Số: ${esc(code)} – ${new Date().toLocaleString('vi-VN')}</div>
     <div class="s">Khách: ${esc(cu ? cu.name : 'Khách lẻ')}${cu && cu.phone ? ' – ' + esc(cu.phone) : ''}</div>
     <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>${t.items.map(i => `<tr><td colspan="4">${esc(i.name)}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}</tbody></table>
     <div class="line"></div><table><tr><td>Tổng tiền hàng</td><td class="r">${money(c.sub)}</td></tr>${c.disc ? `<tr><td>Giảm giá</td><td class="r">-${money(c.disc)}</td></tr>` : ''}${c.ship ? `<tr><td>Phí giao hàng</td><td class="r">${money(c.ship)}</td></tr>` : ''}<tr class="b big"><td>Tổng cộng</td><td class="r">${money(c.total)}</td></tr><tr><td>Đã cọc</td><td class="r">${money((t.depositOld || 0) + c.paid)}</td></tr></table>

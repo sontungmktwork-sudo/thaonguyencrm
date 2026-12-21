@@ -10,6 +10,7 @@ import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } fro
 import { pageInputInvoices, pageServices } from './buy.js';
 import { pageTransfers, branchSwitcher, bindBranchSwitcher } from './branch.js';
 import { pageExpiry, pageSerials, daysTo } from './extra.js';
+import { pageReorder, startOfflineSync } from './more3.js';
 import { pagePromotions, pageVouchers, pageLoyalty, pagePurchaseOrders, pageAudit } from './promo.js';
 import { pageReport, pageSettings } from './report.js';
 
@@ -19,18 +20,18 @@ const yes = () => true;
 const MENU = [
   ['tongquan', 'Tổng quan', yes],
   ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')], ['serial', 'Serial/IMEI', () => can('hang') || can('ban')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('hang')], ['hansudung', 'Hạn sử dụng', () => can('hang')], ['chuyenhang', 'Chuyển hàng', () => can('hang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('hang')], ['xuathuy', 'Xuất hủy', () => can('hang')]]]]],
-  ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['Nhà cung cấp', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['hoadondauvao', 'Hóa đơn đầu vào', () => can('nhap')]]], ['Mua hàng', [['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]], ['Mua dịch vụ', [['muadichvu', 'Mua dịch vụ', () => can('nhap')]]]]],
+  ['muahang', 'Mua hàng', () => can('nhap') || can('khach'), [['Nhà cung cấp', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['hoadondauvao', 'Hóa đơn đầu vào', () => can('nhap')]]], ['Mua hàng', [['goiynhap', 'Gợi ý nhập hàng', () => can('nhap')], ['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]], ['Mua dịch vụ', [['muadichvu', 'Mua dịch vụ', () => can('nhap')]]]]],
   ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('ban')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Giao hàng', [['vandon', 'Vận đơn', yes], ['quanlygiaohang', 'Quản lý giao hàng', yes], ['doitacgiaohang', 'Đối tác giao hàng', yes]]]]],
   ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes]]], ['Ưu đãi', [['khuyenmai', 'Khuyến mại', isAdmin], ['voucher', 'Voucher', isAdmin], ['tichdiem', 'Tích điểm', isAdmin]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
   ['nhanvienm', 'Nhân viên', yes, [['', [['nhanvien', 'Danh sách nhân viên', isAdmin], ['lichlamviec', 'Lịch làm việc', yes], ['chamcong', 'Bảng chấm công', yes], ['bangluong', 'Bảng lương', isAdmin], ['hoahong', 'Bảng hoa hồng', isAdmin], ['thietlapnv', 'Thiết lập nhân viên', isAdmin]]]]],
   ['soquy', 'Sổ quỹ', () => can('quy')],
-  ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')]]]]],
+  ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')], ['baocao?t=xnt', 'Xuất nhập tồn', yes]]]]],
   ['banonlinem', 'Bán online', yes, [['', [['banonline', 'Bán online', yes], ['website', 'Website bán hàng', isAdmin]]]]],
   ['thuem', 'Thuế & Kế toán', () => can('baocao'), [['', [['thue', 'Thuế & Kế toán', yes], ['hoadondientu', 'Hóa đơn điện tử', yes]]]]]
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -81,6 +82,7 @@ async function start() {
   if (S.branch && S.me.branch_id !== S.branch) { sb.rpc('bh_set_branch', { p_id: S.branch }).then(() => { S.me.branch_id = S.branch; }); }
   document.title = S.shop.name || 'Thảo Nguyên Bán Hàng';
   shell(); boot.hidden = true; app.hidden = false;
+  startOfflineSync();
   route();
 }
 

@@ -58,7 +58,7 @@ async function partnerDetail(type, r, box, after, pbs) {
   await detailTabs(box, {
     title: `${esc(r.name)} <span class="mute">${esc(r.code)}</span>`,
     tabs: [
-      ['info', 'Thông tin', el => { el.innerHTML = kvGrid([[isK ? 'Mã khách hàng' : 'Mã nhà cung cấp', esc(r.code)], ['Tên', esc(r.name)], isK && ['Loại khách', r.kind === 'congty' ? 'Công ty' : 'Cá nhân'], (r.company || r.tax_code) && ['Công ty / MST', esc([r.company, r.tax_code].filter(Boolean).join(' – '))], isK && ['Ngày giao dịch cuối', r.last_tx_at ? dt(r.last_tx_at) : '—'], isK && ['Điểm hiện tại', qtyF(r.points || 0)], ['Điện thoại', esc(r.phone || '—')], ['Email', esc(r.email || '—')], ['Nhóm', esc(r.grp || '—')], isK && ['Ngày sinh', r.birthday ? dOnly(r.birthday) : '—'], isK && ['Giới tính', esc(r.gender || '—')], isK && ['Bảng giá', esc((pbs.find(b => b.id === r.pricebook_id) || {}).name || 'Bảng giá chung')], ['Địa chỉ', esc(r.address || '—')], ['Ghi chú', esc(r.note || '—')], ['Nợ hiện tại', `<span class="${r.debt > 0 ? 'red' : ''}">${money(r.debt)}</span>`], [isK ? 'Tổng bán' : 'Tổng mua', money(isK ? r.total_gross : r.total_bought)], isK && ['Tổng bán trừ trả hàng', money(r.total_spent)]]); }],
+      ['info', 'Thông tin', el => { el.innerHTML = kvGrid([[isK ? 'Mã khách hàng' : 'Mã nhà cung cấp', esc(r.code)], ['Tên', esc(r.name)], isK && ['Loại khách', r.kind === 'congty' ? 'Công ty' : 'Cá nhân'], isK && r.debt_limit != null && ['Hạn mức nợ', money(r.debt_limit)], (r.company || r.tax_code) && ['Công ty / MST', esc([r.company, r.tax_code].filter(Boolean).join(' – '))], isK && ['Ngày giao dịch cuối', r.last_tx_at ? dt(r.last_tx_at) : '—'], isK && ['Điểm hiện tại', qtyF(r.points || 0)], ['Điện thoại', esc(r.phone || '—')], ['Email', esc(r.email || '—')], ['Nhóm', esc(r.grp || '—')], isK && ['Ngày sinh', r.birthday ? dOnly(r.birthday) : '—'], isK && ['Giới tính', esc(r.gender || '—')], isK && ['Bảng giá', esc((pbs.find(b => b.id === r.pricebook_id) || {}).name || 'Bảng giá chung')], ['Địa chỉ', esc(r.address || '—')], ['Ghi chú', esc(r.note || '—')], ['Nợ hiện tại', `<span class="${r.debt > 0 ? 'red' : ''}">${money(r.debt)}</span>`], [isK ? 'Tổng bán' : 'Tổng mua', money(isK ? r.total_gross : r.total_bought)], isK && ['Tổng bán trừ trả hàng', money(r.total_spent)]]); }],
       ['hist', isK ? 'Lịch sử bán/trả hàng' : 'Lịch sử nhập/trả hàng', async el => {
         let rows;
         if (isK) {
@@ -116,6 +116,7 @@ export function partnerForm(type, r, after, pbs = [], groupList = null) {
     ${isK ? `<label class="f"><span>Bảng giá áp dụng</span><select name="pb"><option value="">Bảng giá chung</option>${pbs.map(b => `<option value="${b.id}"${r.pricebook_id === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>` : ''}
     <label class="f span2"><span>Địa chỉ</span><input name="address" value="${esc(r.address || '')}"></label>
     <label class="f"><span>Tên công ty</span><input name="company" value="${esc(r.company || '')}"></label><label class="f"><span>Mã số thuế</span><input name="tax" value="${esc(r.tax_code || '')}"></label>
+    ${isK && isAdmin() ? `<label class="f"><span>Hạn mức nợ <span class="mute small">(để trống = không giới hạn)</span></span><input name="dlim" class="money" value="${r.debt_limit != null ? money(r.debt_limit) : ''}" placeholder="Không giới hạn"></label>` : ''}
     ${!isK && !isNew ? `<label class="chk span2"><input type="checkbox" name="active" ${r.active !== false ? 'checked' : ''}> Đang hoạt động</label>` : ''}
     ${isNew ? `<label class="f"><span>${isK ? 'Nợ cũ của khách (nếu có)' : 'Cửa hàng đang nợ (nếu có)'}</span><input name="debt" class="money" placeholder="0"></label>` : ''}
     <label class="f span2"><span>Ghi chú</span><input name="note" value="${esc(r.note || '')}"></label><p class="err span2" id="cerr"></p></form>
@@ -129,6 +130,7 @@ export function partnerForm(type, r, after, pbs = [], groupList = null) {
       const row = { name: g('name'), phone: g('phone'), email: g('email'), grp: g('grp'), address: g('address'), note: g('note'), company: g('company'), tax_code: g('tax') };
       if (isK) row.kind = ($('#ckind .pill.on', sh) || {}).dataset ? $('#ckind .pill.on', sh).dataset.v : 'canhan';
       if (!isK && !isNew) row.active = f.elements.active.checked;
+      if (isK && isAdmin()) row.debt_limit = g('dlim') ? parseMoney(g('dlim')) : null;
       if (isK) { row.birthday = g('birthday') || null; row.gender = g('gender'); row.pricebook_id = g('pb') ? +g('pb') : null; }
       if (g('code')) row.code = g('code').toUpperCase();
       let res;
