@@ -2,7 +2,7 @@
 import {
   S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox,
   table, picker, ensure, loadProducts, loadCats, catName, dt, exportXlsx, readXlsx, scanCode, busy, badge, stBadge, icon, moneyInputs,
-  listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, inTime, dropBtn, imgUrl, uploadImage, loadScript, printHtml
+  norm, listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, inTime, dropBtn, imgUrl, uploadImage, loadScript, printHtml
 } from './core.js';
 import { addPrint, printCheck, printWriteoff } from './print.js';
 
@@ -319,30 +319,71 @@ export async function printLabels(rows) {
   };
 }
 
+// Nhập hàng hóa từ Excel: file mẫu của phần mềm, hoặc file "Xuất file" danh sách hàng hóa của KiotViet
 function importProducts(after) {
   const sh = openModal(`${modalHead('Nhập hàng hóa từ file dữ liệu')}
-    <p>File Excel gồm các cột: <b>Mã hàng</b>, <b>Tên hàng</b>, Mã vạch, Nhóm hàng, Đơn vị, <b>Giá bán</b>, Giá vốn, Tồn kho, Tồn tối thiểu.</p>
-    <p class="mute small">Trùng <b>mã hàng</b>: cập nhật tên, giá, nhóm… (tồn kho của hàng đã có không đổi, hãy dùng Kiểm kho). Hàng mới được thêm kèm tồn kho ban đầu.</p>
+    <p>Dùng được <b>file xuất từ KiotViet</b> (Hàng hóa → Xuất file) hoặc file mẫu bên dưới. Cột cần có: <b>Tên hàng</b>; nên có <b>Mã hàng</b>, Nhóm hàng, ĐVT, <b>Giá bán</b>, Giá vốn, Tồn kho, Mã vạch, Hình ảnh.</p>
+    <p class="mute small">Trùng <b>mã hàng</b>: cập nhật tên, giá, nhóm, ảnh… (tồn kho của hàng đã có không đổi, hãy dùng Kiểm kho). Hàng mới được thêm kèm tồn kho ban đầu.</p>
     <button class="btn" id="itpl">${icon('download')} Tải về file mẫu</button>
-    <label class="drop"><input type="file" id="ifile" accept=".xlsx,.xls,.csv"><span>Chọn file dữ liệu</span></label><div id="ires"></div>`);
-  $('#itpl', sh).onclick = () => exportXlsx('mau-hang-hoa', [{ 'Mã hàng': 'SP001', 'Tên hàng': 'Trà sữa trân châu', 'Mã vạch': '8930000000001', 'Nhóm hàng': 'Đồ uống', 'Đơn vị': 'ly', 'Giá bán': 30000, 'Giá vốn': 12000, 'Tồn kho': 50, 'Tồn tối thiểu': 10 }]);
+    <label class="drop"><input type="file" id="ifile" accept=".xlsx,.xls,.csv"><span>Chọn file dữ liệu</span></label><div id="ires"></div>`, { wide: true });
+  $('#itpl', sh).onclick = () => exportXlsx('mau-hang-hoa', [{ 'Loại hàng': 'Hàng hóa', 'Mã hàng': 'SP001', 'Tên hàng': 'Trà sữa trân châu', 'Mã vạch': '8930000000001', 'Nhóm hàng': 'Đồ uống', 'ĐVT': 'ly', 'Giá bán': 30000, 'Giá vốn': 12000, 'Tồn kho': 50, 'Tồn nhỏ nhất': 10, 'Hình ảnh': '', 'Đang kinh doanh': 1 }]);
   $('#ifile', sh).onchange = async e => {
     const f = e.target.files[0]; if (!f) return; const res = $('#ires', sh); res.innerHTML = '<div class="center"><div class="spin"></div></div>';
-    try {
-      const rows = await readXlsx(f);
-      const pick = (r, ...ks) => { for (const k of ks) { const key = Object.keys(r).find(x => x.trim().toLowerCase() === k); if (key !== undefined && r[key] !== '') return r[key]; } return ''; };
-      let add = 0, upd = 0, bad = 0; const byCode = new Map(S.products.map(p => [p.code, p])); const ins = [];
-      for (const r of rows) {
-        const name = String(pick(r, 'tên hàng', 'ten hang', 'tên', 'name')).trim(); if (!name) { bad++; continue; }
-        const code = String(pick(r, 'mã hàng', 'ma hang', 'mã', 'code')).trim().toUpperCase();
-        const row = { name, barcode: String(pick(r, 'mã vạch', 'ma vach', 'barcode')).trim(), unit: String(pick(r, 'đơn vị', 'don vi', 'đơn vị tính', 'đvt')).trim(), price: parseMoney(pick(r, 'giá bán', 'gia ban', 'giá')), category_id: await catId(pick(r, 'nhóm hàng', 'nhom hang', 'nhóm')), min_stock: parseQty(pick(r, 'tồn tối thiểu', 'ton toi thieu', 'tồn nhỏ nhất')) };
-        const cost = pick(r, 'giá vốn', 'gia von'); if (cost !== '') row.cost = parseMoney(cost);
-        if (code && byCode.has(code)) { ok(await sb.from('bh_products').update(row).eq('id', byCode.get(code).id)); upd++; } else { if (code) row.code = code; row.stock = parseQty(pick(r, 'tồn kho', 'ton kho', 'tồn')); ins.push(row); }
-      }
-      for (let i = 0; i < ins.length; i += 200) { ok(await sb.from('bh_products').insert(ins.slice(i, i + 200))); add += Math.min(200, ins.length - i); }
-      res.innerHTML = `<p class="okmsg">Xong: thêm mới <b>${add}</b>, cập nhật <b>${upd}</b>${bad ? `, bỏ qua ${bad} dòng thiếu tên` : ''}.</p>`; after();
-    } catch (er) { res.innerHTML = `<p class="err">${esc(er.message)}</p>`; }
+    let L;
+    try { L = parseProductRows(await readXlsx(f)); } catch (er) { res.innerHTML = `<p class="err">Không đọc được file: ${esc(er.message)}</p>`; return; }
+    if (!L.rows.length) { res.innerHTML = '<p class="err">File không có dòng hàng nào (cần cột "Tên hàng").</p>'; return; }
+    const byCode = new Map(S.products.map(p => [String(p.code).toUpperCase(), p]));
+    const upd = L.rows.filter(r => r.code && byCode.has(r.code)), add = L.rows.length - upd.length;
+    const cats = [...new Set(L.rows.map(r => r.cat).filter(Boolean))], newCats = cats.filter(n => !S.cats.some(c => c.name.toLowerCase() === n.toLowerCase()));
+    const stockSum = L.rows.filter(r => !(r.code && byCode.has(r.code))).reduce((s, r) => s + (r.stock || 0), 0);
+    res.innerHTML = `<div class="card soft mt"><b>File "${esc(f.name)}"</b>
+      <ul class="small"><li><b>${L.rows.length}</b> hàng hóa: thêm mới <b>${add}</b>, cập nhật <b>${upd.length}</b> (trùng mã)</li>
+      <li>${cats.length} nhóm hàng${newCats.length ? ` (tạo mới ${newCats.length}: ${esc(newCats.slice(0, 6).join(', '))}${newCats.length > 6 ? '…' : ''})` : ''}</li>
+      <li>Tồn kho ban đầu của hàng mới: <b>${qtyF(stockSum)}</b>; ${L.rows.filter(r => r.image).length} hàng có ảnh</li>
+      ${L.bad ? `<li class="red">Bỏ qua ${L.bad} dòng thiếu tên hàng</li>` : ''}</ul>
+      ${table(L.rows.slice(0, 5), [{ t: 'Mã hàng', r: r => esc(r.code || '(tự động)') }, { t: 'Tên hàng', r: r => esc(r.name) }, { t: 'Nhóm', r: r => esc(r.cat) }, { t: 'ĐVT', r: r => esc(r.unit) }, { t: 'Giá bán', n: 1, r: r => money(r.price) }, { t: 'Giá vốn', n: 1, r: r => r.cost == null ? '' : money(r.cost) }, { t: 'Tồn', n: 1, r: r => qtyF(r.stock) }]).html}
+      <div class="mfoot"><button class="btn pri" id="igo">Nhập ${L.rows.length} hàng hóa</button></div></div>`;
+    $('#igo', sh).onclick = async ev => {
+      const b = ev.target; busy(b, true);
+      const step = t => { b.textContent = t; };
+      try {
+        const catMap = new Map(); for (const n of cats) catMap.set(n, await catId(n));
+        let nAdd = 0, nUpd = 0; const ins = [];
+        const base = r => { const o = { name: r.name, barcode: r.barcode, unit: r.unit, price: r.price, category_id: r.cat ? catMap.get(r.cat) : null, min_stock: r.min, kind: r.kind, track_stock: r.kind === 'hang', active: r.active, sell_direct: r.direct }; if (r.cost != null) o.cost = r.cost; if (r.image) o.image = r.image; if (r.note) o.note = r.note; if (r.location) o.location = r.location; return o; };
+        for (const r of L.rows) {
+          const old = r.code && byCode.get(r.code);
+          if (old) { ok(await sb.from('bh_products').update(base(r)).eq('id', old.id)); nUpd++; if (nUpd % 20 === 0) step(`Đang cập nhật… ${nUpd}/${upd.length}`); }
+          else ins.push({ ...base(r), ...(r.code ? { code: r.code } : {}), stock: r.kind === 'hang' ? r.stock : 0 });
+        }
+        for (let i = 0; i < ins.length; i += 100) { ok(await sb.from('bh_products').insert(ins.slice(i, i + 100))); nAdd += Math.min(100, ins.length - i); step(`Đang thêm… ${nAdd}/${ins.length}`); }
+        res.innerHTML = `<p class="okmsg">Xong: thêm mới <b>${nAdd}</b>, cập nhật <b>${nUpd}</b> hàng hóa${L.bad ? `, bỏ qua ${L.bad} dòng thiếu tên` : ''}.</p>`; after();
+      } catch (er) { res.insertAdjacentHTML('beforeend', `<p class="err">Lỗi: ${esc(er.message)}. Những hàng đã nhập vẫn được giữ; chọn lại file để nhập tiếp (hàng đã có sẽ chỉ cập nhật).</p>`); busy(b, false); b.textContent = 'Thử lại'; }
+    };
   };
+}
+// Đọc các dòng Excel → hàng hóa. Tên cột không phân biệt hoa thường, bỏ phần trong ngoặc: "Nhóm hàng(3 Cấp)" = "Nhóm hàng"
+export function parseProductRows(rows) {
+  const hk = k => norm(String(k).replace(/\(.*?\)/g, '')).replace(/\s+/g, ' ');
+  const get = (r, ...names) => { const want = names.map(n => norm(n)); for (const k of Object.keys(r)) if (want.includes(hk(k)) && r[k] !== '' && r[k] != null) return r[k]; return ''; };
+  const num = v => typeof v === 'number' ? v : parseQty(String(v).replace(/[^\d.,-]/g, '').replace(/,(?=\d{3}(\D|$))/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  const yes = v => v === '' ? true : !/^(0|không|khong|no|false|ngừng)$/i.test(String(v).trim());
+  const KINDS = { 'hang hoa': 'hang', 'dich vu': 'dichvu', combo: 'combo', 'combo - dong goi': 'combo', 'hang san xuat': 'hang' };
+  const out = []; let bad = 0;
+  for (const r of rows) {
+    const name = String(get(r, 'tên hàng', 'ten hang', 'tên', 'name')).trim(); if (!name) { bad++; continue; }
+    const costV = get(r, 'giá vốn', 'gia von');
+    const cat = String(get(r, 'nhóm hàng', 'nhom hang', 'nhóm')).split('>>').map(s => s.trim()).filter(Boolean).join(' › ');
+    out.push({
+      name: name.slice(0, 250), code: String(get(r, 'mã hàng', 'ma hang', 'mã', 'code')).trim().toUpperCase().slice(0, 100),
+      barcode: String(get(r, 'mã vạch', 'ma vach', 'barcode')).trim(), unit: String(get(r, 'đvt', 'đơn vị', 'đơn vị tính', 'don vi')).trim(),
+      cat, price: Math.round(num(get(r, 'giá bán', 'gia ban', 'giá'))), cost: costV === '' ? null : Math.round(num(costV)),
+      stock: num(get(r, 'tồn kho', 'ton kho', 'tồn')), min: num(get(r, 'tồn nhỏ nhất', 'tồn tối thiểu', 'ton toi thieu')),
+      kind: KINDS[norm(get(r, 'loại hàng', 'loai hang'))] || 'hang', active: yes(get(r, 'đang kinh doanh')), direct: yes(get(r, 'được bán trực tiếp')),
+      image: String(get(r, 'hình ảnh', 'hinh anh', 'ảnh', 'image')).split(/[,\s]+/).find(u => /^https?:\/\//.test(u)) || '',
+      note: String(get(r, 'mô tả', 'mo ta')).trim(), location: String(get(r, 'vị trí', 'vi tri')).trim()
+    });
+  }
+  return { rows: out, bad };
 }
 
 // ======================= THIẾT LẬP GIÁ =======================
