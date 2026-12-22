@@ -1,5 +1,5 @@
 // Thảo Nguyên Bán Hàng – máy chủ nhỏ (Supabase Edge Function "banhang")
-// Chỉ lo tài khoản: tạo tài khoản chủ lần đầu, chủ/quản lý tạo – sửa – khóa nhân viên.
+// Lo tài khoản (tạo tài khoản chủ lần đầu, chủ/quản lý tạo – sửa – khóa nhân viên) và sao lưu tự động mỗi đêm.
 // Mọi việc bán hàng, kho, quỹ chạy thẳng trong cơ sở dữ liệu (các hàm bh_*).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -43,7 +43,54 @@ const PUBLIC: Record<string, (b: any) => Promise<unknown>> = {
   }
 };
 
+
+// ---------- Sao lưu tự động ----------
+// Xuất mọi bảng dữ liệu thành 1 file JSON nén gzip, cất ở kho riêng "backups", giữ 30 ngày.
+const KEEP_DAYS = 30;
+async function makeBackup(kind: string, by: string | null) {
+  const tables: string[] = must(await db.rpc('bh_backup_tables')) || [];
+  const data: Record<string, unknown[]> = {}, counts: Record<string, number> = {};
+  for (const t of tables) { const rows = must(await db.rpc('bh_backup_dump', { t })) || []; data[t] = rows; counts[t] = rows.length; }
+  const at = new Date();
+  const text = JSON.stringify({ app: 'Thảo Nguyên Bán Hàng', version: 1, at: at.toISOString(), kind, tables: data });
+  const gz = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const vn = new Date(at.getTime() + 7 * 3600e3).toISOString().replace(/[-:]/g, '').slice(0, 13).replace('T', '-');
+  const path = `${kind}/sao-luu-${vn}${kind === 'manual' ? '-' + crypto.randomUUID().slice(0, 4) : ''}.json.gz`;
+  const up = await db.storage.from('backups').upload(path, gz, { contentType: 'application/gzip', upsert: true });
+  if (up.error) throw new HttpErr(500, 'Không cất được bản sao lưu: ' + up.error.message);
+  // Kiểm tra lại: tải file vừa cất, giải nén, đếm dòng phải khớp
+  const dl = await db.storage.from('backups').download(path);
+  if (dl.error) throw new HttpErr(500, 'Không đọc lại được bản sao lưu: ' + dl.error.message);
+  const back = JSON.parse(await new Response(dl.data.stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  const okAll = tables.every(t => Array.isArray(back.tables[t]) && back.tables[t].length === counts[t]);
+  if (!okAll) throw new HttpErr(500, 'Bản sao lưu đọc lại không khớp số dòng');
+  must(await db.from('bh_backups').upsert({ path, at: at.toISOString(), kind, size: gz.length, rows: counts, by_user: by }, { onConflict: 'path' }));
+  // Xóa bản cũ quá 30 ngày (luôn giữ ít nhất 7 bản gần nhất)
+  const old = must(await db.from('bh_backups').select('id,path').lt('at', new Date(Date.now() - KEEP_DAYS * 864e5).toISOString()).order('at', { ascending: true })) || [];
+  const total = (await db.from('bh_backups').select('id', { count: 'exact', head: true })).count || 0;
+  const del = old.slice(0, Math.max(0, total - 7));
+  if (del.length) { await db.storage.from('backups').remove(del.map((x: any) => x.path)); await db.from('bh_backups').delete().in('id', del.map((x: any) => x.id)); }
+  return { path, size: gz.length, tables: tables.length, rows: Object.values(counts).reduce((s, n) => s + n, 0), verified: true };
+}
+async function cronBackup(req: Request) {
+  const key = req.headers.get('x-backup-key') || '';
+  const row = must(await db.from('bh_sys').select('v').eq('k', 'backup_key').maybeSingle());
+  if (!row || !key || key.length !== row.v.length || key !== row.v) return json({ error: 'forbidden' }, 403);
+  try { return json(await makeBackup('auto', null)); } catch (e: any) { console.log('backup', e); return json({ error: e.message }, 500); }
+}
+const ownerOnly = (me: any) => { if (!['owner', 'admin'].includes(me.role)) throw new HttpErr(403, 'Chỉ chủ / quản lý được dùng sao lưu'); };
+
 const ACTIONS: Record<string, (b: any, me: any) => Promise<unknown>> = {
+  async backupNow(_b, me) { ownerOnly(me); return await makeBackup('manual', me.username); },
+  async backupUrl({ id }, me) {
+    ownerOnly(me);
+    const b = must(await db.from('bh_backups').select('*').eq('id', Number(id) || 0).maybeSingle());
+    if (!b) throw new HttpErr(404, 'Không thấy bản sao lưu');
+    const r = await db.storage.from('backups').createSignedUrl(b.path, 120, { download: b.path.split('/').pop() });
+    if (r.error) throw new HttpErr(500, r.error.message);
+    await db.from('bh_backups').update({ downloaded_at: new Date().toISOString() }).eq('id', b.id);
+    return { url: r.data.signedUrl };
+  },
   async saveStaff({ username, password, name, role, active, perms }, me) {
     if (!['owner', 'admin'].includes(me.role)) throw new HttpErr(403, 'Chỉ chủ / quản lý được quản lý nhân viên');
     const u = String(username || '').trim().toLowerCase();
@@ -91,6 +138,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const path = new URL(req.url).pathname.replace(/^.*?\/banhang(?=\/|$)/, '') || '/';
   if (path.startsWith('/config')) return json({ key: env('SUPABASE_ANON_KEY') });
+  if (path.startsWith('/backup') && req.method === 'POST') return cronBackup(req);
   if (req.method !== 'POST') return new Response('Thảo Nguyên Bán Hàng', { headers: CORS });
   let body: any = {}; try { body = await req.json(); } catch (_) { /* trống */ }
   try {

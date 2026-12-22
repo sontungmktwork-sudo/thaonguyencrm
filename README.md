@@ -79,3 +79,12 @@ Kết nối **Zalo** đã gỡ (làm lại sau).
 - Zalo OA: chỉ nhắn được khách tương tác với OA trong **7 ngày** gần nhất; một số gói OA giới hạn số tin.
 - Bình luận bị ẩn: khách và bạn bè của khách vẫn thấy, người khác không thấy.
 - Tin nhắn trước khi kết nối không được tải về.
+
+## Sao lưu tự động (phần mềm bán hàng)
+- Mỗi đêm 2 giờ sáng (giờ Việt Nam), lịch `auto-backup` (pg_cron) gọi `POST /functions/v1/banhang/backup` với khóa trong bảng `bh_sys`.
+  Máy chủ xuất mọi bảng `public` (trừ `secrets`, `bh_sys`, `pending`) thành 1 file JSON nén gzip, đọc lại kiểm tra số dòng,
+  cất ở kho riêng tư `backups` của Supabase Storage, ghi vào bảng `bh_backups`, giữ 30 ngày (luôn giữ ít nhất 7 bản).
+- Chủ / quản lý xem, tải về, hoặc bấm "Sao lưu ngay" ở Thiết lập → Sao lưu dữ liệu. Chuông thông báo nhắc khi quá 7 ngày chưa tải bản nào về máy
+  hoặc khi sao lưu tự động không chạy quá 2 ngày.
+- Khôi phục: file có dạng `{ "tables": { "<tên bảng>": [ ...các dòng ] } }`; nạp lại từng bảng bằng tài khoản kỹ thuật
+  (tạm tắt các trigger chặn sửa tồn kho/công nợ khi nạp). Tài khoản đăng nhập (auth) không nằm trong file: tạo lại rồi gắn `user_id` cho `bh_staff`.

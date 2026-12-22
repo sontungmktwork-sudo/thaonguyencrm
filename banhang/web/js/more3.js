@@ -1,5 +1,5 @@
 // Đợt 3: hóa đơn chờ đồng bộ (mất mạng), gợi ý nhập hàng, màn hình phụ cho khách
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseQty, can, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, table, loadProducts, ensure, qrUrl, loadCats, catName, exportXlsx } from './core.js';
+import { api, isAdmin, S, sb, ok, rpc, $, $$, esc, money, qtyF, parseQty, can, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, table, loadProducts, ensure, qrUrl, loadCats, catName, exportXlsx } from './core.js';
 import { noPerm } from './goods.js';
 
 // ======================= HÓA ĐƠN CHỜ ĐỒNG BỘ =======================
@@ -127,10 +127,42 @@ const BK = [['Hàng hóa', 'bh_products'], ['Nhóm hàng', 'bh_categories'], ['K
   ['Lô hạn dùng', 'bh_lots'], ['Serial IMEI', 'bh_serials'], ['Bảo hành', 'bh_warranty_claims'], ['Đặt hàng nhập', 'bh_purchase_orders'], ['Mua dịch vụ', 'bh_services'], ['Khuyến mại', 'bh_promotions'], ['Voucher', 'bh_vouchers']];
 export async function backupBox(el) {
   let last = null; try { last = localStorage.getItem('tnbh-backup-at'); } catch (e) { /* bỏ qua */ }
-  el.innerHTML = `<div class="card"><h2>Sao lưu dữ liệu</h2>
-    <p>Tải toàn bộ dữ liệu cửa hàng về máy thành một file Excel (mỗi loại dữ liệu một trang tính): hàng hóa, khách hàng, hóa đơn, nhập hàng, sổ quỹ, thẻ kho…</p>
-    <p class="mute small">Nên sao lưu mỗi tuần và cất file ở nơi an toàn (Google Drive, USB). ${last ? 'Lần sao lưu gần nhất trên máy này: <b>' + new Date(last).toLocaleString('vi-VN') + '</b>.' : 'Máy này chưa sao lưu lần nào.'}</p>
-    <div class="mfoot"><button class="btn pri" id="bkgo">Tải bản sao lưu</button></div><p class="mute small" id="bkst"></p></div>`;
+  el.innerHTML = `<div class="card"><div class="chead"><h2>Sao lưu tự động mỗi đêm</h2>${isAdmin() ? '<button class="btn pri" id="bknow">Sao lưu ngay</button>' : ''}</div>
+      <p>Hằng đêm lúc <b>2 giờ sáng</b>, máy chủ tự sao lưu <b>toàn bộ dữ liệu</b> (hàng hóa, khách hàng, hóa đơn, kho, sổ quỹ, chăm sóc khách hàng…), tự kiểm tra lại file rồi cất ở kho riêng, chỉ chủ / quản lý tải được. Giữ <b>30 ngày</b> gần nhất.</p>
+      <p class="mute small">Để chắc chắn hơn, mỗi tuần nên bấm <b>Tải về</b> 1 bản mới nhất và cất vào Google Drive hoặc USB – phòng khi chính máy chủ gặp sự cố.</p>
+      <div id="bklist"><div class="center"><div class="spin"></div></div></div></div>
+    <div class="card"><h2>Tải dữ liệu ra Excel</h2>
+      <p>Tải toàn bộ dữ liệu cửa hàng về máy thành một file Excel để xem, đối chiếu (mỗi loại dữ liệu một trang tính).</p>
+      <p class="mute small">${last ? 'Lần tải gần nhất trên máy này: <b>' + new Date(last).toLocaleString('vi-VN') + '</b>.' : 'Máy này chưa tải lần nào.'}</p>
+      <div class="mfoot"><button class="btn" id="bkgo">Tải file Excel</button></div><p class="mute small" id="bkst"></p></div>`;
+  const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  const drawList = async () => {
+    const box = $('#bklist', el); if (!box) return;
+    let L = [];
+    try { L = ok(await sb.from('bh_backups').select('id,at,kind,size,rows,by_user,downloaded_at').order('at', { ascending: false }).limit(60)); } catch (er) { box.innerHTML = `<p class="err">${esc(er.message)}</p>`; return; }
+    const lastAuto = L.find(x => x.kind === 'auto');
+    const stale = !lastAuto || Date.now() - new Date(lastAuto.at).getTime() > 2 * 864e5;
+    const dl = L.find(x => x.downloaded_at);
+    box.innerHTML = `${stale ? `<div class="warnline">⚠ ${lastAuto ? 'Đã hơn 2 ngày chưa có bản sao lưu tự động mới – báo kỹ thuật kiểm tra.' : 'Chưa có bản sao lưu tự động nào.'}</div>` : `<p class="okmsg">✓ Bản sao lưu tự động gần nhất: <b>${new Date(lastAuto.at).toLocaleString('vi-VN')}</b></p>`}
+      <p class="small ${!dl || Date.now() - new Date(dl.downloaded_at).getTime() > 7 * 864e5 ? 'amber' : 'mute'}">${dl ? 'Lần tải bản sao lưu về máy gần nhất: <b>' + new Date(dl.downloaded_at).toLocaleString('vi-VN') + '</b>' : 'Chưa tải bản sao lưu nào về máy.'}</p>
+      ${L.length ? table(L, [
+        { t: 'Thời gian', r: x => `<b>${new Date(x.at).toLocaleString('vi-VN')}</b>` },
+        { t: 'Loại', r: x => x.kind === 'auto' ? 'Tự động' : 'Bấm tay' + (x.by_user ? ' · ' + esc(x.by_user) : '') },
+        { t: 'Dữ liệu', n: 1, r: x => Object.values(x.rows || {}).reduce((s, n) => s + n, 0).toLocaleString('vi-VN') + ' dòng' },
+        { t: 'Dung lượng', n: 1, r: x => kb(x.size) },
+        isAdmin() && { t: '', r: x => `<button class="btn sm" data-dl="${x.id}">Tải về</button>` }].filter(Boolean)).html : ''}`;
+    $$('[data-dl]', box).forEach(b => b.onclick = async () => {
+      busy(b, true);
+      try { const r = await api('backupUrl', { id: +b.dataset.dl }); const a = document.createElement('a'); a.href = r.url; a.rel = 'noopener'; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); toast('Đang tải bản sao lưu về máy'); setTimeout(drawList, 1500); } catch (er) { fail(er); }
+      busy(b, false);
+    });
+  };
+  drawList();
+  const now = $('#bknow', el); if (now) now.onclick = async e => {
+    busy(e.target, true);
+    try { const r = await api('backupNow'); toast(`Đã sao lưu ${r.rows.toLocaleString('vi-VN')} dòng dữ liệu`); await drawList(); } catch (er) { fail(er); }
+    busy(e.target, false);
+  };
   $('#bkgo', el).onclick = async e => {
     busy(e.target, true); const stEl = $('#bkst', el); const sheets = [];
     try {
