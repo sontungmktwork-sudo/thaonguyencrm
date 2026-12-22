@@ -606,3 +606,12 @@ tr.done td{background:#f4fbf6}
 .bswf button,.bswf a{color:var(--blue)!important;font-weight:600}
 .sbr .pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.sbr .pill{display:inline-flex;gap:6px;align-items:center}
 @media (max-width:760px){.top .bsw{margin-left:6px}.bswbtn{padding:0 7px;max-width:130px}.bswbtn .bswn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}.bswd{position:fixed;left:12px;right:12px;top:calc(var(--top, 50px) + env(safe-area-inset-top) + 4px);min-width:0}}
+
+/* Khung logo + menu luôn giữ nguyên khi lướt xuống; ô chi nhánh nằm bên phải */
+@media (min-width:761px){
+  .top{position:sticky;top:0;z-index:32}
+  .menu{top:var(--toph, 50px)}
+  .lside,.dside,.doc .dside{top:calc(var(--hdr, 98px) + 12px);max-height:calc(100vh - var(--hdr, 98px) - 24px)}
+}
+.top .bsw{margin-left:0;margin-right:6px}
+.bswd{left:auto;right:0}
