@@ -1,5 +1,5 @@
 // Thảo Nguyên Bán Hàng – khung app: đăng nhập, menu ngang có menu xổ xuống (kiểu KiotViet), điều hướng
-import { sb, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loadStaff, loadShop, loadCats, loadBranches, ensure, saveSnap, readSnap, isOfflineErr, icon, openModal, modalHead, closeModal } from './core.js';
+import { sb, ok, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loadStaff, loadShop, loadCats, loadBranches, ensure, saveSnap, readSnap, isOfflineErr, icon, openModal, modalHead, closeModal } from './core.js';
 import { renderPOS } from './pos.js';
 import { pageDashboard, pageCash } from './dash.js';
 import { pageProducts, pagePrices, pageChecks, pageWriteoffs } from './goods.js';
@@ -10,7 +10,7 @@ import { pageOnline, pageWebsite, pageTax, pageEinvoice, pageProductGroups } fro
 import { pageInputInvoices, pageServices } from './buy.js';
 import { pageTransfers, branchSwitcher, bindBranchSwitcher } from './branch.js';
 import { pageExpiry, pageSerials, daysTo } from './extra.js';
-import { pageReorder, startOfflineSync, syncQ } from './more3.js';
+import { pageReorder, startOfflineSync, syncQ, pageStockAlert, stockAlerts } from './more3.js';
 import { pageWarranty } from './warranty.js';
 import { pageDebt } from './debt.js';
 import { pageProduction, pageShift, pageLogins, logLogin } from './batch5.js';
@@ -23,20 +23,21 @@ const yes = () => true;
 // Menu ngang: [khóa, nhãn, quyền, các cột [tiêu đề cột, [[trang, nhãn, quyền]]]]
 const MENU = [
   ['tongquan', 'Tổng quan', yes],
-  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')], ['serial', 'Serial/IMEI', () => can('hang') || can('ban')]]], ['Kho hàng', [['kiemkho', 'Kiểm kho', () => can('kiemkho')], ['hansudung', 'Hạn sử dụng', () => can('hang') || can('kiemkho')], ['sanxuat', 'Sản xuất', () => can('sanxuat')], ['chuyenhang', 'Chuyển hàng', () => can('chuyenhang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('xuathuy')], ['xuathuy', 'Xuất hủy', () => can('xuathuy')]]]]],
+  ['hanghoa', 'Hàng hóa', yes, [['Hàng hóa', [['hanghoa', 'Danh sách hàng hóa', yes], ['thietlapgia', 'Thiết lập giá', () => can('hang')], ['serial', 'Serial/IMEI', () => can('hang') || can('ban')]]], ['Kho hàng', [['canhbaoton', 'Cảnh báo hết hàng', yes], ['kiemkho', 'Kiểm kho', () => can('kiemkho')], ['hansudung', 'Hạn sử dụng', () => can('hang') || can('kiemkho')], ['sanxuat', 'Sản xuất', () => can('sanxuat')], ['chuyenhang', 'Chuyển hàng', () => can('chuyenhang') && S.multi], ['xuatnoibo', 'Xuất dùng nội bộ', () => can('xuathuy')], ['xuathuy', 'Xuất hủy', () => can('xuathuy')]]]]],
   ['muahang', 'Mua hàng', () => can('nhap') || can('khach') || can('muadichvu') || can('congno'), [['Nhà cung cấp', [['nhacungcap', 'Nhà cung cấp', () => can('nhap') || can('khach')], ['hoadondauvao', 'Hóa đơn đầu vào', () => can('muadichvu')], ['congno?t=ncc', 'Công nợ nhà cung cấp', () => can('congno') || can('nhap')]]], ['Mua hàng', [['goiynhap', 'Gợi ý nhập hàng', () => can('nhap')], ['dathangnhap', 'Đặt hàng nhập', () => can('nhap')], ['nhaphang', 'Nhập hàng', () => can('nhap')], ['trahangnhap', 'Trả hàng nhập', () => can('nhap')]]], ['Mua dịch vụ', [['muadichvu', 'Mua dịch vụ', () => can('muadichvu')]]]]],
   ['donhang', 'Đơn hàng', yes, [['Đơn hàng', [['dathang', 'Đặt hàng', () => can('dathang')], ['hoadon', 'Hóa đơn', yes], ['trahang', 'Trả hàng', yes]]], ['Bảo hành', [['baohanh', 'Bảo hành, sửa chữa', () => can('baohanh')]]], ['Giao hàng', [['vandon', 'Vận đơn', () => can('giao')], ['quanlygiaohang', 'Quản lý giao hàng', () => can('giao')], ['doitacgiaohang', 'Đối tác giao hàng', () => can('giao')]]]]],
   ['khachhangm', 'Khách hàng', yes, [['Khách hàng', [['khachhang', 'Khách hàng', yes], ['nhomkhachhang', 'Nhóm khách hàng', yes], ['congno?t=kh', 'Công nợ khách hàng', () => can('congno') || can('khach')]]], ['Ưu đãi', [['khuyenmai', 'Khuyến mại', () => can('khuyenmai')], ['voucher', 'Voucher', () => can('khuyenmai')], ['tichdiem', 'Tích điểm, hạng thành viên', () => can('khuyenmai')]]], ['Kênh tiếp cận', [['chamsoc', 'Gửi tin chăm sóc khách hàng', () => can('khach')], ['website', 'Cửa hàng online (website)', isAdmin]]]]],
   ['cskh', 'Chăm sóc KH <b class="csbadge" hidden></b>', () => can('cs'), [['Chăm sóc khách hàng', [['hopthu', 'Hội thoại Facebook, Zalo', () => can('cs')], ['khachcs', 'Khách cần chăm sóc', () => can('cs_customers')], ['baocaocs', 'Báo cáo chăm sóc', () => can('cs_report')], ['caidatcs', 'Cài đặt chăm sóc', isAdmin]]]]],
   ['nhanvienm', 'Nhân viên', yes, [['', [['nhanvien', 'Danh sách nhân viên', isAdmin], ['lichlamviec', 'Lịch làm việc', yes], ['chamcong', 'Bảng chấm công', yes], ['bangluong', 'Bảng lương', isAdmin], ['hoahong', 'Bảng hoa hồng', isAdmin], ['thietlapnv', 'Thiết lập nhân viên', isAdmin]]]]],
   ['soquy', 'Sổ quỹ', () => can('quy') || can('chotca'), [['Sổ quỹ', [['soquy', 'Sổ quỹ', () => can('quy')], ['chotca', 'Chốt ca, đếm tiền két', () => can('chotca')]]]]],
+  ['phantich', 'Phân tích', () => can('baocao') || can('hang') || can('nhap'), [['Kinh doanh', [['tongquan', 'Tổng quan', yes], ['baocao?t=loinhuan&pt=1', 'Chi phí - Lợi nhuận', () => can('baocao') && can('gia_von')], ['baocao?t=banhang&pt=1', 'Doanh thu bán hàng', () => can('baocao')], ['baocao?t=kenhban&pt=1', 'Kênh bán hàng', () => can('baocao')]]], ['Hàng hóa', [['canhbaoton?pt=1', 'Tồn kho – Cảnh báo hết hàng', yes], ['goiynhap?pt=1', 'Dự báo tiêu thụ, gợi ý nhập', () => can('nhap')], ['baocao?t=xnt&pt=1', 'Xuất nhập tồn', () => can('baocao')], ['baocao?t=hanghoa&pt=1', 'Phân loại hàng hóa (bán chạy)', () => can('baocao')]]], ['Khách hàng', [['baocao?t=khachhang&pt=1', 'Phân loại khách hàng', () => can('baocao')], ['congno?t=kh&pt=1', 'Công nợ khách hàng', () => can('congno') || can('khach')]]], ['Hiệu quả', [['baocao?t=nhanvien&pt=1', 'Hiệu quả nhân viên', () => can('baocao')], ['baocao?t=nhacungcap&pt=1', 'Nhà cung cấp', () => can('baocao')]]]]],
   ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')], ['baocao?t=xnt', 'Xuất nhập tồn', yes]]]]],
   ['banonlinem', 'Bán online', yes, [['', [['banonline', 'Bán online', yes], ['website', 'Website bán hàng', isAdmin]]]]],
   ['thuem', 'Thuế & Kế toán', () => can('baocao'), [['', [['thue', 'Thuế & Kế toán', yes], ['hoadondientu', 'Hóa đơn điện tử', yes]]]]]
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: (m, q) => pageCareSettings(m, q), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  canhbaoton: m => pageStockAlert(m), hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: (m, q) => pageCareSettings(m, q), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -121,6 +122,9 @@ function shell() {
     <main id="main"></main>
     <nav class="bnav">${[['tongquan', 'Tổng quan', 'home'], ['hoadon', 'Hóa đơn', 'receipt'], can('ban') && ['banhang', 'Bán hàng', 'cart'], ['hanghoa', 'Hàng hóa', 'box']].filter(Boolean).map(([k, l, i]) => `<a href="#/${k}" data-k="${k}"${k === 'banhang' ? ' class="bsell"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}<button id="more">${icon('menu')}<span>Thêm</span></button></nav>`;
   $$('.mi.has').forEach(mi => {
+    // Khung thả xuống không tràn mép phải màn hình
+    const fit = () => { const d = $('.mdrop', mi); if (!d) return; d.style.left = '0px'; requestAnimationFrame(() => { const r = d.getBoundingClientRect(); if (r.width && r.right > innerWidth - 8) d.style.left = Math.min(0, innerWidth - 8 - r.right) + 'px'; }); };
+    mi.addEventListener('mouseenter', fit); $('.ml', mi).addEventListener('click', fit);
     $('.ml', mi).onclick = e => { e.stopPropagation(); const open = mi.classList.contains('open'); $$('.mi.open').forEach(x => x.classList.remove('open')); if (!open) mi.classList.add('open'); };
     $$('.mdrop a', mi).forEach(a => a.addEventListener('click', () => { mi.classList.remove('open'); mi.classList.add('closing'); setTimeout(() => mi.classList.remove('closing'), 400); }));
   });
@@ -143,13 +147,13 @@ function shell() {
 async function notifications(show) {
   try {
     const [on, low, cod, exp] = await Promise.all([sb.from('bh_orders').select('id,code,customer_name,total,created_at').eq('source', 'online').eq('status', 'tam').order('created_at', { ascending: false }).limit(20).then(ok),
-      ensure('p').then(() => S.products.filter(p => p.active && p.track_stock && p.kind === 'hang' && p.stock <= p.min_stock)),
+      stockAlerts().then(L => L.filter(r => !r.dead)).catch(() => []),
       sb.from('bh_invoices').select('id').eq('status', 'done').eq('cod_collected', false).gt('cod', 0).eq('delivery_status', 'thanh_cong').limit(100).then(ok).catch(() => []),
       (S.branch ? sb.from('bh_lots').select('id,expiry').gt('stock', 0).eq('branch_id', S.branch) : sb.from('bh_lots').select('id,expiry').gt('stock', 0)).not('expiry', 'is', null).limit(2000).then(ok).then(l => l.filter(x => daysTo(x.expiry) <= 30)).catch(() => [])]);
     const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0) + (exp.length ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
     if (!show) return;
     const sh = openModal(`${modalHead('Thông báo')}<div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
-      ${low.length ? `<a href="#/hanghoa?f=low" class="noti">${icon('box')}<div><b>${low.length} hàng dưới định mức tồn</b><span>${esc(low.slice(0, 4).map(p => p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
+      ${low.length ? `<a href="#/canhbaoton" class="noti">${icon('box')}<div><b>${low.length} hàng hết hoặc sắp hết</b><span>${esc(low.slice(0, 4).map(r => r.p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
       ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${n ? '' : '<p class="mute center-t">Không có thông báo mới.</p>'}</div>`);
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
   } catch (e) { if (show) fail(e); }

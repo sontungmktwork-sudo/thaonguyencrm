@@ -1,5 +1,5 @@
 // Đợt 3: hóa đơn chờ đồng bộ (mất mạng), gợi ý nhập hàng, màn hình phụ cho khách
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseQty, can, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, table, loadProducts, ensure, qrUrl } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseQty, can, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, table, loadProducts, ensure, qrUrl, loadCats, catName, exportXlsx } from './core.js';
 import { noPerm } from './goods.js';
 
 // ======================= HÓA ĐƠN CHỜ ĐỒNG BỘ =======================
@@ -148,4 +148,62 @@ export async function backupBox(el) {
     } catch (er) { fail(er); stEl.textContent = ''; }
     busy(e.target, false);
   };
+}
+
+// ======================= CẢNH BÁO HẾT HÀNG =======================
+// Mức cảnh báo: Đã hết (tồn ≤ 0) · Dưới định mức (tồn ≤ "Tồn nhỏ nhất") · Sắp hết (theo tốc độ bán 30 ngày qua, còn đủ bán ≤ N ngày)
+const CB = { lv: '', days: 7, cat: '', q: '', hideDead: true };
+export async function stockAlerts(days = CB.days) {
+  await ensure('p');
+  let sold = {}; try { sold = await rpc('bh_sales_qty', { p_days: 30 }) || {}; } catch (e) { /* chưa có số bán */ }
+  return S.products.filter(p => p.active && p.track_stock && p.kind === 'hang').map(p => {
+    const q = +sold[p.id] || 0, avg = q / 30, st = +p.stock, min = +p.min_stock || 0;
+    const left = avg > 0 ? Math.max(0, Math.floor(Math.max(st, 0) / avg)) : null;
+    const lv = st <= 0 ? 'het' : min > 0 && st <= min ? 'duoi' : left != null && left <= days ? 'sap' : '';
+    return { p, q, avg, left, lv, dead: st <= 0 && !q && !min };
+  }).filter(r => r.lv);
+}
+const LV = { het: ['Đã hết hàng', 'red'], duoi: ['Dưới định mức', 'amber'], sap: ['Sắp hết', 'blue'] };
+const LVO = { het: 0, duoi: 1, sap: 2 };
+export async function pageStockAlert(m) {
+  m.innerHTML = '<div class="page"><div class="center"><div class="spin"></div></div></div>';
+  await loadCats();
+  let all = await stockAlerts();
+  const edit = can('hang');
+  const draw = () => {
+    const ql = CB.q.toLowerCase();
+    const base = all.filter(r => !(CB.hideDead && r.dead) && (!CB.cat || String(r.p.category_id) === CB.cat) && (!ql || (r.p.name + ' ' + r.p.code + ' ' + (r.p.barcode || '')).toLowerCase().includes(ql)));
+    const cnt = k => base.filter(r => r.lv === k).length;
+    const rows = base.filter(r => !CB.lv || r.lv === CB.lv).sort((a, b) => LVO[a.lv] - LVO[b.lv] || (a.left ?? 1e9) - (b.left ?? 1e9) || b.q - a.q);
+    const shown = rows.slice(0, 500);
+    const kp = [['', 'Tất cả cảnh báo', base.length, ''], ['het', 'Đã hết hàng', cnt('het'), 'red'], ['duoi', 'Dưới định mức', cnt('duoi'), 'amber'], ['sap', `Sắp hết (≤ ${CB.days} ngày)`, cnt('sap'), 'blue']];
+    m.innerHTML = `<div class="page"><div class="phead"><h1>Cảnh báo hết hàng</h1><div class="pact">${can('nhap') ? '<a class="btn pri" href="#/goiynhap">Gợi ý nhập hàng</a>' : ''}<button class="btn ol" id="cbx">Xuất file</button></div></div>
+      <div class="cbkpis">${kp.map(([k, t, n, c]) => `<button class="cbk${CB.lv === k ? ' on' : ''}" data-lv="${k}"><span>${t}</span><b class="${c}">${n}</b></button>`).join('')}</div>
+      <div class="card"><div class="fgrid">
+        <label class="f"><span>Tìm hàng</span><input id="cbq" value="${esc(CB.q)}" placeholder="Mã, tên, mã vạch"></label>
+        <label class="f"><span>Nhóm hàng</span><select id="cbc"><option value="">Tất cả</option>${S.cats.map(c => `<option value="${c.id}"${CB.cat === String(c.id) ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        <label class="f"><span>Báo "sắp hết" khi còn đủ bán ≤ (ngày)</span><input id="cbd" inputmode="numeric" value="${CB.days}"></label></div>
+        <label class="chk"><input type="checkbox" id="cbh"${CB.hideDead ? ' checked' : ''}> Ẩn hàng đã hết mà 30 ngày qua không bán và chưa đặt định mức (${all.filter(r => r.dead).length} món)</label>
+        <p class="mute small">Dự kiến hết hàng = tồn kho ÷ số bán trung bình mỗi ngày của 30 ngày qua. Đặt <b>Định mức tồn</b> (tồn nhỏ nhất) cho từng món để phần mềm báo khi xuống dưới mức đó${edit ? ' – sửa ngay ở cột Định mức' : ''}.</p></div>
+      <div class="card flush">${shown.length ? table(shown, [
+        { t: 'Mã hàng', r: r => esc(r.p.code) },
+        { t: 'Tên hàng', r: r => `<b>${esc(r.p.name)}</b>${r.p.unit ? ` <span class="mute">(${esc(r.p.unit)})</span>` : ''}<div class="mute small">${esc(catName(r.p.category_id))}</div>` },
+        { t: 'Tồn kho', n: 1, r: r => `<b class="${LV[r.lv][1]}">${qtyF(r.p.stock)}</b>` },
+        { t: 'Định mức', n: 1, r: r => edit ? `<input class="sm cbmin" data-id="${r.p.id}" value="${qtyF(r.p.min_stock)}" inputmode="decimal">` : qtyF(r.p.min_stock) },
+        { t: 'Bán 30 ngày', n: 1, r: r => r.q ? qtyF(r.q) : '—' },
+        { t: 'Dự kiến hết', n: 1, r: r => r.p.stock <= 0 ? '<span class="red">Đã hết</span>' : r.left == null ? '---' : r.left + ' ngày' },
+        { t: 'Cảnh báo', r: r => `<span class="bdg ${LV[r.lv][1]}">${LV[r.lv][0]}</span>` }]).html + (rows.length > shown.length ? `<p class="mute small pad">Đang hiện 500/${rows.length} món – lọc theo nhóm, tìm hàng hoặc bấm Xuất file để xem hết.</p>` : '')
+        : '<div class="emptyst"><b>Không có hàng nào cần cảnh báo</b><p>Hàng đã hết, dưới định mức tồn hoặc sắp bán hết sẽ hiện ở đây.</p></div>'}</div></div>`;
+    $$('.cbk', m).forEach(b => b.onclick = () => { CB.lv = b.dataset.lv; draw(); });
+    let t; $('#cbq').oninput = e => { clearTimeout(t); t = setTimeout(() => { CB.q = e.target.value; draw(); const i = $('#cbq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 350); };
+    $('#cbc').onchange = e => { CB.cat = e.target.value; draw(); };
+    $('#cbh').onchange = e => { CB.hideDead = e.target.checked; draw(); };
+    $('#cbd').onchange = async e => { CB.days = Math.max(1, Math.min(365, parseInt(e.target.value) || 7)); all = await stockAlerts(); draw(); };
+    $$('.cbmin', m).forEach(i => i.onchange = async () => {
+      const r = all.find(x => x.p.id === +i.dataset.id), v = Math.max(0, parseQty(i.value));
+      try { ok(await sb.from('bh_products').update({ min_stock: v }).eq('id', r.p.id)); r.p.min_stock = v; toast('Đã lưu định mức'); all = await stockAlerts(); draw(); } catch (er) { fail(er); }
+    });
+    $('#cbx').onclick = () => exportXlsx('canh-bao-het-hang', rows.map(r => ({ 'Mã hàng': r.p.code, 'Tên hàng': r.p.name, 'ĐVT': r.p.unit, 'Nhóm hàng': catName(r.p.category_id), 'Tồn kho': +r.p.stock, 'Định mức tồn': +r.p.min_stock, 'Bán 30 ngày': r.q, 'Dự kiến hết (ngày)': r.p.stock <= 0 ? 0 : (r.left ?? ''), 'Cảnh báo': LV[r.lv][0] })));
+  };
+  draw();
 }
