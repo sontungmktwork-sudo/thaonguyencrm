@@ -1,5 +1,5 @@
 // Đối tác: Khách hàng, Nhà cung cấp, Đối tác giao hàng
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
+import { norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
 import { noPerm } from './goods.js';
 import { invoiceDetail, purchaseDetail } from './trans.js';
 
@@ -141,22 +141,79 @@ export function partnerForm(type, r, after, pbs = [], groupList = null) {
   };
 }
 function importPartners(type, after) {
-  const isK = type === 'kh', tbl = isK ? 'bh_customers' : 'bh_suppliers';
+  const isK = type === 'kh', tbl = isK ? 'bh_customers' : 'bh_suppliers', label = isK ? 'khách hàng' : 'nhà cung cấp';
   const sh = openModal(`${modalHead(isK ? 'Nhập khách hàng từ file' : 'Nhập nhà cung cấp từ file')}
-    <p>Các cột: <b>Tên</b>, Điện thoại, Địa chỉ, Nhóm, Email, Mã, Công nợ, Ghi chú. Trùng số điện thoại sẽ bỏ qua.</p>
-    <button class="btn" id="itpl">${icon('download')} Tải về file mẫu</button><label class="drop"><input type="file" id="ifile" accept=".xlsx,.xls,.csv"><span>Chọn file dữ liệu</span></label><div id="ires"></div>`);
-  $('#itpl', sh).onclick = () => exportXlsx('mau-' + (isK ? 'khach-hang' : 'nha-cung-cap'), [{ 'Mã': '', 'Tên': 'Nguyễn Văn A', 'Điện thoại': '0901234567', 'Địa chỉ': 'Hà Nội', 'Nhóm': 'Khách lẻ', 'Email': '', 'Công nợ': 0, 'Ghi chú': '' }]);
+    <p>Dùng được <b>file xuất từ KiotViet</b> (${isK ? 'Khách hàng' : 'Nhà cung cấp'} → Xuất file) hoặc file mẫu. Cần cột <b>Tên ${label}</b>; nên có Mã, Điện thoại, Địa chỉ, Nhóm, ${isK ? 'Nợ cần thu hiện tại, Tổng bán, Điểm' : 'Nợ cần trả hiện tại, Tổng mua'}.</p>
+    <p class="mute small">Trùng <b>mã</b> (hoặc trùng số điện thoại): cập nhật tên, địa chỉ, nhóm… Công nợ${isK ? ', điểm' : ''} chỉ nhập cho ${label} mới (của người đã có thì đổi qua phiếu thu/chi).</p>
+    <button class="btn" id="itpl">${icon('download')} Tải về file mẫu</button><label class="drop"><input type="file" id="ifile" accept=".xlsx,.xls,.csv"><span>Chọn file dữ liệu</span></label><div id="ires"></div>`, { wide: true });
+  $('#itpl', sh).onclick = () => exportXlsx('mau-' + (isK ? 'khach-hang' : 'nha-cung-cap'), [isK
+    ? { 'Mã khách hàng': '', 'Tên khách hàng': 'Nguyễn Văn A', 'Điện thoại': '0901234567', 'Địa chỉ': 'Hà Nội', 'Nhóm khách hàng': 'Khách lẻ', 'Email': '', 'Ngày sinh': '', 'Giới tính': '', 'Nợ cần thu hiện tại': 0, 'Ghi chú': '' }
+    : { 'Mã nhà cung cấp': '', 'Tên nhà cung cấp': 'Công ty ABC', 'Điện thoại': '0901234567', 'Địa chỉ': 'Hà Nội', 'Nhóm nhà cung cấp': '', 'Email': '', 'Nợ cần trả hiện tại': 0, 'Ghi chú': '' }]);
   $('#ifile', sh).onchange = async e => {
     const f = e.target.files[0]; if (!f) return; const res = $('#ires', sh); res.innerHTML = '<div class="center"><div class="spin"></div></div>';
-    try {
-      const rows = await readXlsx(f), have = new Set((isK ? S.customers : S.suppliers).map(x => x.phone).filter(Boolean));
-      const pick = (r, ...ks) => { for (const k of ks) { const key = Object.keys(r).find(x => x.trim().toLowerCase() === k); if (key !== undefined && r[key] !== '') return String(r[key]).trim(); } return ''; };
-      const ins = []; let skip = 0;
-      rows.forEach(r => { const name = pick(r, 'tên', 'tên khách hàng', 'tên nhà cung cấp', 'name', 'họ tên'); const phone = pick(r, 'điện thoại', 'số điện thoại', 'sđt', 'phone'); if (!name || (phone && have.has(phone))) { skip++; return; } have.add(phone); const x = { name, phone, address: pick(r, 'địa chỉ', 'address'), grp: pick(r, 'nhóm', 'nhóm khách hàng'), email: pick(r, 'email'), note: pick(r, 'ghi chú', 'note'), debt: parseMoney(pick(r, 'công nợ', 'nợ', 'nợ hiện tại')) }; const code = pick(r, 'mã', 'mã khách hàng', 'mã nhà cung cấp', 'code'); if (code) x.code = code.toUpperCase(); ins.push(x); });
-      for (let i = 0; i < ins.length; i += 300) ok(await sb.from(tbl).insert(ins.slice(i, i + 300)));
-      res.innerHTML = `<p class="okmsg">Đã thêm <b>${ins.length}</b>${skip ? `, bỏ qua ${skip} dòng (thiếu tên hoặc trùng số điện thoại)` : ''}.</p>`; after();
-    } catch (er) { res.innerHTML = `<p class="err">${esc(er.message)}</p>`; }
+    let L;
+    try { L = parsePartnerRows(await readXlsx(f), isK); } catch (er) { res.innerHTML = `<p class="err">Không đọc được file: ${esc(er.message)}</p>`; return; }
+    if (!L.rows.length) { res.innerHTML = `<p class="err">File không có dòng nào (cần cột "Tên ${label}").</p>`; return; }
+    const all = isK ? S.customers : S.suppliers;
+    const byCode = new Map(all.filter(x => x.code).map(x => [String(x.code).toUpperCase(), x])), byPhone = new Map(all.filter(x => x.phone).map(x => [x.phone, x]));
+    const oldOf = r => (r.code && byCode.get(r.code)) || (r.phone && byPhone.get(r.phone)) || null;
+    const upd = L.rows.filter(oldOf), add = L.rows.length - upd.length;
+    const debtSum = L.rows.filter(r => !oldOf(r)).reduce((s, r) => s + (r.debt || 0), 0);
+    const groups = [...new Set(L.rows.map(r => r.grp).filter(Boolean))];
+    res.innerHTML = `<div class="card soft mt"><b>File "${esc(f.name)}"</b>
+      <ul class="small"><li><b>${L.rows.length}</b> ${label}: thêm mới <b>${add}</b>, cập nhật <b>${upd.length}</b> (trùng mã hoặc số điện thoại)</li>
+      ${groups.length ? `<li>${groups.length} nhóm: ${esc(groups.slice(0, 6).join(', '))}${groups.length > 6 ? '…' : ''}</li>` : ''}
+      <li>Tổng ${isK ? 'nợ cần thu' : 'nợ cần trả'} của ${label} mới: <b>${money(debtSum)}</b></li>
+      ${L.bad ? `<li class="red">Bỏ qua ${L.bad} dòng thiếu tên</li>` : ''}</ul>
+      ${table(L.rows.slice(0, 5), [{ t: 'Mã', r: r => esc(r.code || '(tự động)') }, { t: 'Tên', r: r => esc(r.name) }, { t: 'Điện thoại', r: r => esc(r.phone) }, { t: 'Nhóm', r: r => esc(r.grp) }, { t: isK ? 'Nợ cần thu' : 'Nợ cần trả', n: 1, r: r => money(r.debt) }, { t: isK ? 'Tổng bán' : 'Tổng mua', n: 1, r: r => money(r.total) }]).html}
+      <div class="mfoot"><button class="btn pri" id="igo">Nhập ${L.rows.length} ${label}</button></div></div>`;
+    $('#igo', sh).onclick = async ev => {
+      const b = ev.target; busy(b, true);
+      try {
+        if (isK && groups.length) {
+          const have = new Set(ok(await sb.from('bh_customer_groups').select('name')).map(g => g.name.toLowerCase()));
+          const ng = groups.filter(g => !have.has(g.toLowerCase())).map(name => ({ name }));
+          if (ng.length) ok(await sb.from('bh_customer_groups').insert(ng));
+        }
+        const base = r => { const o = { name: r.name, phone: r.phone, address: r.address, grp: r.grp, email: r.email, note: r.note, company: r.company, tax_code: r.tax }; if (isK) { o.gender = r.gender; o.kind = r.kind; if (r.birthday) o.birthday = r.birthday; } return o; };
+        const ins = []; let nUpd = 0, nAdd = 0;
+        for (const r of L.rows) {
+          const old = oldOf(r);
+          if (old) { ok(await sb.from(tbl).update(base(r)).eq('id', old.id)); nUpd++; if (nUpd % 20 === 0) b.textContent = `Đang cập nhật… ${nUpd}/${upd.length}`; }
+          else { const o = { ...base(r), debt: r.debt }; if (r.code) o.code = r.code; if (isK) { o.total_spent = r.total; o.total_gross = r.gross || r.total; o.points = r.points; if (r.last) o.last_tx_at = r.last; } else o.total_bought = r.total; ins.push(o); }
+        }
+        for (let i = 0; i < ins.length; i += 200) { ok(await sb.from(tbl).insert(ins.slice(i, i + 200))); nAdd += Math.min(200, ins.length - i); b.textContent = `Đang thêm… ${nAdd}/${ins.length}`; }
+        res.innerHTML = `<p class="okmsg">Xong: thêm mới <b>${nAdd}</b>, cập nhật <b>${nUpd}</b> ${label}${L.bad ? `, bỏ qua ${L.bad} dòng thiếu tên` : ''}.</p>`; after();
+      } catch (er) { res.insertAdjacentHTML('beforeend', `<p class="err">Lỗi: ${esc(er.message)}. Phần đã nhập vẫn giữ; chọn lại file để nhập tiếp (người đã có sẽ chỉ cập nhật).</p>`); busy(b, false); b.textContent = 'Thử lại'; }
+    };
   };
+}
+// Đọc dòng Excel → khách hàng / nhà cung cấp. Tên cột không phân biệt hoa thường, bỏ phần trong ngoặc
+export function parsePartnerRows(rows, isK) {
+  const hk = k => norm(String(k).replace(/\(.*?\)/g, '')).replace(/\s+/g, ' ');
+  const get = (r, ...names) => { const ks = Object.keys(r).map(k => [hk(k), k]); for (const n of names.map(x => norm(x))) { const f = ks.find(([h, k]) => h === n && r[k] !== '' && r[k] != null); if (f) return r[f[1]]; } return ''; };
+  const str = v => String(v ?? '').trim();
+  const num = v => typeof v === 'number' ? v : parseMoney(String(v).split(/[.,]\d{1,2}$/)[0]) * (/^\s*-/.test(String(v)) ? -1 : 1);
+  const phoneOf = v => { const p = str(v).split(/[,;/]|\s-\s/)[0].replace(/[^\d+]/g, ''); return p.startsWith('+84') ? '0' + p.slice(3) : p.startsWith('84') && p.length >= 11 ? '0' + p.slice(2) : p; };
+  const dateOf = v => { if (v === '' || v == null) return null; if (typeof v === 'number') { const d = new Date(Math.round((v - 25569) * 864e5)); return isNaN(d) ? null : d.toISOString(); } const m = str(v).match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s+(\d{1,2}):(\d{2}))?/); if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).toISOString(); const d = new Date(str(v)); return isNaN(d) ? null : d.toISOString(); };
+  const out = []; let bad = 0;
+  for (const r of rows) {
+    const name = str(get(r, isK ? 'tên khách hàng' : 'tên nhà cung cấp', 'tên', 'họ tên', 'name')); if (!name) { bad++; continue; }
+    const addr = [str(get(r, 'địa chỉ', 'address')), str(get(r, 'phường/xã', 'phường xã')), str(get(r, 'khu vực giao hàng', 'khu vực', 'tỉnh/thành phố'))].filter(Boolean);
+    const g = norm(get(r, 'giới tính'));
+    const bd = dateOf(get(r, 'ngày sinh'));
+    out.push({
+      name: name.slice(0, 200), code: str(get(r, isK ? 'mã khách hàng' : 'mã nhà cung cấp', 'mã', 'code')).toUpperCase().slice(0, 60), phone: phoneOf(get(r, 'điện thoại', 'số điện thoại', 'sđt', 'phone')),
+      address: [...new Set(addr)].join(', ').slice(0, 300), grp: str(get(r, isK ? 'nhóm khách hàng' : 'nhóm nhà cung cấp', 'nhóm')).split('|')[0].trim(), email: str(get(r, 'email')),
+      note: str(get(r, 'ghi chú', 'note')), company: str(get(r, 'công ty', 'tên công ty')), tax: str(get(r, 'mã số thuế', 'mst')),
+      gender: g === 'nam' ? 'Nam' : g === 'nu' ? 'Nữ' : '', kind: /cong ty/.test(norm(get(r, 'loại khách', 'loại khách hàng'))) ? 'congty' : 'canhan',
+      birthday: bd ? bd.slice(0, 10) : null,
+      debt: num(get(r, isK ? 'nợ cần thu hiện tại' : 'nợ cần trả hiện tại', 'nợ hiện tại', 'công nợ', 'nợ')),
+      total: num(get(r, isK ? 'tổng bán trừ trả hàng' : 'tổng mua trừ trả hàng', isK ? 'tổng bán' : 'tổng mua')), gross: isK ? num(get(r, 'tổng bán')) : 0,
+      points: isK ? Math.round(num(get(r, 'điểm hiện tại', 'điểm'))) : 0, last: dateOf(get(r, 'ngày giao dịch cuối', 'giao dịch cuối'))
+    });
+  }
+  return { rows: out, bad };
 }
 
 // ======================= ĐỐI TÁC GIAO HÀNG =======================
