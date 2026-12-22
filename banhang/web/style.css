@@ -567,3 +567,23 @@ tr.done td{background:#f4fbf6}
 .ml{padding:0 13px}
 @media (max-width:1500px){.ml{padding:0 10px}}
 @media (max-width:1320px){.ml{padding:0 7px}.menu{padding:0 10px}}
+
+/* Phân tích: thanh bên trái như KiotViet */
+.ptw{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;padding:16px 20px;align-items:start}
+.ptw.mini{grid-template-columns:52px minmax(0,1fr)}
+.ptside{background:#fff;border-radius:10px;border:1px solid var(--line);position:sticky;top:calc(var(--hdr, 98px) + 12px);max-height:calc(100vh - var(--hdr, 98px) - 28px);overflow:auto}
+.pth{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 12px 18px;border-bottom:1px solid var(--line)}.pth b{font-size:14px}
+.ptcol{width:28px;height:28px;border:1px solid var(--line);border-radius:6px;background:#fff;display:grid;place-items:center;cursor:pointer}.ptcol .ic{width:14px;height:14px;transform:rotate(90deg)}
+.ptw.mini .ptcol .ic{transform:rotate(-90deg)}
+.ptside nav{padding:8px}
+.ptgh{display:flex;align-items:center;gap:10px;width:100%;padding:10px;background:none;border:0;cursor:pointer;font-weight:600;font-size:12px;color:var(--text);border-radius:8px}
+.ptgh span{flex:1;text-align:left}.ptgh .ic:last-child{width:14px;height:14px;opacity:.6;transition:transform .15s}
+.ptg.open .ptgh .ic:last-child{transform:rotate(180deg)}.ptg.cur .ptgh{color:var(--blue)}
+.ptgl{display:none;padding:2px 0 6px}.ptg.open .ptgl{display:block}
+.ptgl a{display:block;padding:9px 12px 9px 40px;border-radius:8px;color:var(--text);font-size:12px}
+.ptgl a:hover{background:#f3f6fa}.ptgl a.on{background:var(--blue-s);color:var(--blue);font-weight:600}
+.ptsel{display:none;margin:10px}
+.ptw.mini .pth b,.ptw.mini nav{display:none}.ptw.mini .pth{justify-content:center;padding:12px 0;border:0}
+.ptmain>.page{padding:0;max-width:none}
+.ptmain>.lp{padding:0;min-height:0}
+@media (max-width:900px){.ptw,.ptw.mini{grid-template-columns:minmax(0,1fr);padding:10px 12px;gap:10px}.ptside{position:static;max-height:none}.ptside nav,.ptcol{display:none}.ptsel{display:block;width:calc(100% - 20px)}.ptw.mini .pth b{display:inline}}

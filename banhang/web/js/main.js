@@ -30,14 +30,14 @@ const MENU = [
   ['cskh', 'Chăm sóc KH <b class="csbadge" hidden></b>', () => can('cs'), [['Chăm sóc khách hàng', [['hopthu', 'Hội thoại Facebook, Zalo', () => can('cs')], ['khachcs', 'Khách cần chăm sóc', () => can('cs_customers')], ['baocaocs', 'Báo cáo chăm sóc', () => can('cs_report')], ['caidatcs', 'Cài đặt chăm sóc', isAdmin]]]]],
   ['nhanvienm', 'Nhân viên', yes, [['', [['nhanvien', 'Danh sách nhân viên', isAdmin], ['lichlamviec', 'Lịch làm việc', yes], ['chamcong', 'Bảng chấm công', yes], ['bangluong', 'Bảng lương', isAdmin], ['hoahong', 'Bảng hoa hồng', isAdmin], ['thietlapnv', 'Thiết lập nhân viên', isAdmin]]]]],
   ['soquy', 'Sổ quỹ', () => can('quy') || can('chotca'), [['Sổ quỹ', [['soquy', 'Sổ quỹ', () => can('quy')], ['chotca', 'Chốt ca, đếm tiền két', () => can('chotca')]]]]],
-  ['phantich', 'Phân tích', () => can('baocao') || can('hang') || can('nhap'), [['Kinh doanh', [['tongquan', 'Tổng quan', yes], ['baocao?t=loinhuan&pt=1', 'Chi phí - Lợi nhuận', () => can('baocao') && can('gia_von')], ['baocao?t=banhang&pt=1', 'Doanh thu bán hàng', () => can('baocao')], ['baocao?t=kenhban&pt=1', 'Kênh bán hàng', () => can('baocao')]]], ['Hàng hóa', [['canhbaoton?pt=1', 'Tồn kho – Cảnh báo hết hàng', yes], ['goiynhap?pt=1', 'Dự báo tiêu thụ, gợi ý nhập', () => can('nhap')], ['baocao?t=xnt&pt=1', 'Xuất nhập tồn', () => can('baocao')], ['baocao?t=hanghoa&pt=1', 'Phân loại hàng hóa (bán chạy)', () => can('baocao')]]], ['Khách hàng', [['baocao?t=khachhang&pt=1', 'Phân loại khách hàng', () => can('baocao')], ['congno?t=kh&pt=1', 'Công nợ khách hàng', () => can('congno') || can('khach')]]], ['Hiệu quả', [['baocao?t=nhanvien&pt=1', 'Hiệu quả nhân viên', () => can('baocao')], ['baocao?t=nhacungcap&pt=1', 'Nhà cung cấp', () => can('baocao')]]]]],
+  ['phantich', 'Phân tích', () => ptItems().length > 0],
   ['baocao', 'Báo cáo', () => can('baocao'), [['Báo cáo', [['baocao?t=cuoingay', 'Cuối ngày', yes], ['baocao?t=banhang', 'Bán hàng', yes], ['baocao?t=dathang', 'Đặt hàng', yes], ['baocao?t=hanghoa', 'Hàng hóa', yes], ['baocao?t=khachhang', 'Khách hàng', yes]]], ['', [['baocao?t=nhacungcap', 'Nhà cung cấp', yes], ['baocao?t=nhanvien', 'Nhân viên', yes], ['baocao?t=kenhban', 'Kênh bán hàng', yes], ['baocao?t=taichinh', 'Tài chính', yes], ['baocao?t=loinhuan', 'Lợi nhuận', () => can('gia_von')], ['baocao?t=xnt', 'Xuất nhập tồn', yes]]]]],
   ['banonlinem', 'Bán online', yes, [['', [['banonline', 'Bán online', yes], ['website', 'Website bán hàng', isAdmin]]]]],
   ['thuem', 'Thuế & Kế toán', () => can('baocao'), [['', [['thue', 'Thuế & Kế toán', yes], ['hoadondientu', 'Hóa đơn điện tử', yes]]]]]
 ];
 const PAGES = {
   tongquan: m => pageDashboard(m), banhang: m => can('ban') ? renderPOS(m) : deny(m),
-  canhbaoton: m => pageStockAlert(m), hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: (m, q) => pageCareSettings(m, q), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
+  phantich: (m, q) => pagePhanTich(m, q),   canhbaoton: m => pageStockAlert(m), hanghoa: (m, q) => pageProducts(m, q), nhomhang: m => pageProductGroups(m), thietlapgia: m => pagePrices(m), kiemkho: (m, q) => pageChecks(m, q), xuathuy: (m, q) => pageWriteoffs(m, q), xuatnoibo: (m, q) => pageWriteoffs(m, q, 'noibo'), chuyenhang: (m, q) => pageTransfers(m, q), hansudung: m => pageExpiry(m), goiynhap: m => pageReorder(m), baohanh: m => pageWarranty(m), congno: (m, q) => pageDebt(m, q), sanxuat: (m, q) => pageProduction(m, q), chotca: m => pageShift(m), dangnhap: m => pageLogins(m), hopthu: (m, q) => pageInbox(m, q), khachcs: m => pageCareCustomers(m), baocaocs: m => pageCareReport(m), caidatcs: (m, q) => pageCareSettings(m, q), serial: m => pageSerials(m), hoadondauvao: m => pageInputInvoices(m), muadichvu: m => pageServices(m),
   dathang: m => pageOrders(m), hoadon: m => pageInvoices(m), trahang: m => pageReturns(m), vandon: m => pageDeliveries(m), quanlygiaohang: m => pageDeliveryBoard(m), nhaphang: (m, q) => pagePurchases(m, q), trahangnhap: (m, q) => pagePurchaseReturns(m, q),
   khachhang: m => pagePartners(m, 'kh'), nhomkhachhang: m => pageCustomerGroups(m), chamsoc: m => pageCare(m), nhacungcap: m => pagePartners(m, 'ncc'), doitacgiaohang: m => pageShippers(m),
   nhanvien: m => pageStaff(m), calamviec: m => pageShifts(m), lichlamviec: m => pageSchedule(m), chamcong: m => pageTimesheet(m), bangluong: m => pagePayroll(m), hoahong: m => pageCommission(m), thietlapnv: m => pageStaffSettings(m),
@@ -46,6 +46,31 @@ const PAGES = {
   banonline: m => pageOnline(m), website: m => pageWebsite(m), thue: m => pageTax(m), hoadondientu: m => pageEinvoice(m)
 };
 const subs = x => (x[3] || []).flatMap(c => c[1]);
+// ---------- Phân tích: bấm tab là vào ngay, mục con chọn ở thanh bên trái (như KiotViet) ----------
+const PT = [
+  ['kd', 'Kinh doanh', 'chart', [['tongquan', 'Tổng quan', 'tongquan', '', yes], ['loinhuan', 'Chi phí - Lợi nhuận', 'baocao', 't=loinhuan', () => can('baocao') && can('gia_von')], ['doanhthu', 'Doanh thu bán hàng', 'baocao', 't=banhang', () => can('baocao')], ['kenhban', 'Kênh bán hàng', 'baocao', 't=kenhban', () => can('baocao')]]],
+  ['hh', 'Hàng hóa', 'box', [['tonkho', 'Tồn kho', 'canhbaoton', '', yes], ['dubao', 'Dự báo tiêu thụ', 'goiynhap', '', () => can('nhap')], ['xnt', 'Xuất nhập tồn', 'baocao', 't=xnt', () => can('baocao')], ['phanloai', 'Phân loại hàng hóa', 'baocao', 't=hanghoa', () => can('baocao')]]],
+  ['kh', 'Khách hàng', 'users', [['khach', 'Phân loại khách hàng', 'baocao', 't=khachhang', () => can('baocao')], ['congno', 'Công nợ khách hàng', 'congno', 't=kh', () => can('congno') || can('khach')]]],
+  ['hq', 'Hiệu quả', 'star', [['nhanvien', 'Hiệu quả nhân viên', 'baocao', 't=nhanvien', () => can('baocao')], ['ncc', 'Nhà cung cấp', 'baocao', 't=nhacungcap', () => can('baocao')]]]
+];
+const ptItems = () => PT.flatMap(g => g[3].filter(x => x[4]()));
+const PTS = { closed: {}, mini: false };
+function pagePhanTich(m, qs) {
+  const L = ptItems(); if (!L.length) return deny(m);
+  let v = qs && qs.get('v');
+  if (!L.some(x => x[0] === v)) { try { v = localStorage.getItem('tnbh-pt'); } catch (e) { v = ''; } if (!L.some(x => x[0] === v)) v = L.some(x => x[0] === 'tonkho') ? 'tonkho' : L[0][0]; }
+  try { localStorage.setItem('tnbh-pt', v); } catch (e) { /* bỏ qua */ }
+  const it = L.find(x => x[0] === v);
+  const groups = PT.map(g => [g, g[3].filter(x => x[4]())]).filter(([, s]) => s.length);
+  m.innerHTML = `<div class="ptw${PTS.mini ? ' mini' : ''}"><aside class="ptside"><div class="pth"><b>Phân tích</b><button class="ptcol" title="Thu gọn / mở rộng">${icon('chev')}</button></div>
+    <select class="ptsel">${groups.map(([g, s]) => `<optgroup label="${g[1]}">${s.map(x => `<option value="${x[0]}"${x[0] === v ? ' selected' : ''}>${x[1]}</option>`).join('')}</optgroup>`).join('')}</select>
+    <nav>${groups.map(([g, s]) => { const op = !PTS.closed[g[0]] || s.some(x => x[0] === v); return `<div class="ptg${op ? ' open' : ''}${s.some(x => x[0] === v) ? ' cur' : ''}" data-g="${g[0]}"><button class="ptgh">${icon(g[2])}<span>${g[1]}</span>${icon('chev')}</button><div class="ptgl">${s.map(x => `<a href="#/phantich?v=${x[0]}" class="${x[0] === v ? 'on' : ''}">${x[1]}</a>`).join('')}</div></div>`; }).join('')}</nav></aside>
+    <section class="ptmain" id="ptmain"></section></div>`;
+  $$('.ptgh', m).forEach(b => b.onclick = () => { const g = b.parentNode; g.classList.toggle('open'); PTS.closed[g.dataset.g] = !g.classList.contains('open'); });
+  $('.ptcol', m).onclick = () => { PTS.mini = !PTS.mini; $('.ptw', m).classList.toggle('mini', PTS.mini); };
+  $('.ptsel', m).onchange = e => { location.hash = '#/phantich?v=' + e.target.value; };
+  return PAGES[it[2]]($('#ptmain', m), new URLSearchParams(it[3]));
+}
 const parentOf = (k, h) => (MENU.find(x => x[0] === k || subs(x).some(s => s[0] === h)) || MENU.find(x => subs(x).some(s => s[0].split('?')[0] === k)) || [])[0];
 const deny = m => { m.innerHTML = '<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền bán hàng</h2></div></div>'; };
 
