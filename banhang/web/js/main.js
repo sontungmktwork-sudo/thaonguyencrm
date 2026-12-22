@@ -137,8 +137,8 @@ async function start() {
 
 function shell() {
   const menu = MENU.filter(x => x[2]()).map(x => [x[0], x[1], x[2], (x[3] || []).map(([h, it]) => [h, it.filter(i => i[2]())]).filter(c => c[1].length)]).filter(x => !(MENU.find(y => y[0] === x[0])[3]) || x[3].length);
-  app.innerHTML = `<header class="top"><a class="brand" href="#/tongquan"><img src="logo-mark.png" alt=""><b>${esc(S.shop.name || 'Thảo Nguyên Bán Hàng')}</b></a>
-      <div class="tright">${branchSwitcher()}<button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
+  app.innerHTML = `<header class="top"><a class="brand" href="#/tongquan"><img src="logo-mark.png" alt=""><b>${esc(S.shop.name || 'Thảo Nguyên Bán Hàng')}</b></a>${branchSwitcher()}
+      <div class="tright"><button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
       <div class="nmenu"><button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><div class="ndrop" hidden></div></div><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
       <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
         <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a>${isAdmin() ? `<a href="#/lichsu">${icon('clock')} Lịch sử thao tác</a>` : ''}<a href="#/dangnhap">${icon('user')} Lịch sử đăng nhập</a><a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>

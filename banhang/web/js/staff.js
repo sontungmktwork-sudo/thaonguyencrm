@@ -1,5 +1,5 @@
 // Nhân viên: Danh sách nhân viên, Ca làm việc, Chấm công, Bảng lương
-import { S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, PERM_GROUPS, CS_PERMS, CS_SCOPES, permOf, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs } from './core.js';
+import { branchName, S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, PERM_GROUPS, CS_PERMS, CS_SCOPES, permOf, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs } from './core.js';
 import { noPerm } from './goods.js';
 
 const HR = {};
@@ -18,7 +18,7 @@ export async function pageStaff(m) {
     actions: `<button class="btn pri" id="sadd">+ Nhân viên</button>`,
     load: async () => { await loadStaff(); sal = ok(await sb.from('bh_salary').select('*')); return S.staff; },
     keys: s => [s.name, s.username], filter: (rows, st) => rows.filter(s => !st.st || String(+s.active) === st.st),
-    cols: () => [{ t: 'Tên đăng nhập', r: s => esc(s.username) }, { t: 'Tên nhân viên', r: s => `<b>${esc(s.name)}</b>${s.username === S.me.username ? ' ' + badge('Bạn') : ''}` }, { t: 'Vai trò', r: s => ROLES[s.role] }, { t: 'Lương', r: s => { const x = sal.find(y => y.username === s.username); return x ? `${SAL_TYPE[x.type]}: ${money(x.rate)}` : '<span class="mute">Chưa thiết lập</span>'; } }, { t: 'Trạng thái', r: s => s.active ? badge('Đang làm việc', 'green') : badge('Đã nghỉ', 'red') }],
+    cols: () => [{ t: 'Tên đăng nhập', r: s => esc(s.username) }, { t: 'Tên nhân viên', r: s => `<b>${esc(s.name)}</b>${s.username === S.me.username ? ' ' + badge('Bạn') : ''}` }, { t: 'Vai trò', r: s => ROLES[s.role] }, { t: 'Chi nhánh', r: s => s.role === 'owner' || s.role === 'admin' ? '<span class="mute">Mọi chi nhánh</span>' : s.branches && s.branches.length ? esc(s.branches.map(branchName).filter(Boolean).join(', ')) : '<span class="mute">Mọi chi nhánh</span>' }, { t: 'Lương', r: s => { const x = sal.find(y => y.username === s.username); return x ? `${SAL_TYPE[x.type]}: ${money(x.rate)}` : '<span class="mute">Chưa thiết lập</span>'; } }, { t: 'Trạng thái', r: s => s.active ? badge('Đang làm việc', 'green') : badge('Đã nghỉ', 'red') }],
     detail: (s, box, reload) => detailTabs(box, {
       title: `${esc(s.name)} <span class="mute">${esc(s.username)}</span>`,
       tabs: [
@@ -69,6 +69,8 @@ export function staffForm(s, after) {
       <fieldset class="pgrp cs"><legend><label class="chk"><input type="checkbox" name="p_cs" ${pv('cs') ? 'checked' : ''}> <b>Chăm sóc khách hàng (Facebook, Zalo)</b></label></legend>
         <label class="f"><span>Phạm vi hội thoại</span><select name="p_cs_scope">${CS_SCOPES.map(([k, l]) => `<option value="${k}"${(perms.cs_scope || 'all') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
         ${CS_PERMS.map(([k, l]) => `<label class="chk sub"><input type="checkbox" name="p_${k}" class="csub" ${pv(k) ? 'checked' : ''}> ${l}</label>`).join('')}</fieldset></div></div>`}
+    ${isOwner || !S.branches || !S.branches.filter(b => b.active).length ? '' : `<div class="span2 sbr" id="sbr"><h3>Chi nhánh làm việc</h3><p class="mute small">Tích chi nhánh nhân viên này được làm việc (bán hàng, xem tồn kho, sổ quỹ…). Không tích gì = được làm ở mọi chi nhánh.</p>
+      <div class="pills">${S.branches.filter(b => b.active).map(b => `<label class="pill"><input type="checkbox" name="br" value="${b.id}"${s && s.branches && s.branches.includes(b.id) ? ' checked' : ''}> ${esc(b.name)}</label>`).join('')}</div></div>`}
     <p class="err span2" id="sterr"></p></form>
     <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="stsave">Lưu</button></div>`, { wide: true });
   const rs = $('[name=role]', sh); if (rs) rs.onchange = () => { $('#perms', sh).hidden = rs.value === 'admin'; };
@@ -84,7 +86,9 @@ export function staffForm(s, after) {
     const d = { username: f.elements.username.value.trim().toLowerCase(), name: f.elements.name.value.trim(), password: f.elements.password.value, role: rs ? rs.value : 'owner', perms: p, active: s ? s.active : true };
     if (!d.name || !d.username) { $('#sterr', sh).textContent = 'Nhập tên và tên đăng nhập'; return; }
     busy(e.target, true);
-    try { await api('saveStaff', d); closeModal(); toast(isNew ? `Đã tạo tài khoản ${d.username}` : 'Đã lưu'); after(); } catch (er) { $('#sterr', sh).textContent = er.message; busy(e.target, false); }
+    const brs = $$('[name=br]', sh); const brIds = brs.filter(x => x.checked).map(x => +x.value);
+    const brChanged = brs.length && JSON.stringify(brIds) !== JSON.stringify((s && s.branches) || []);
+    try { await api('saveStaff', d); if (brChanged && rs) { await rpc('bh_staff_branches', { p_user: d.username, p_ids: brIds.length ? brIds : null }); } closeModal(); toast(isNew ? `Đã tạo tài khoản ${d.username}` : 'Đã lưu'); after(); } catch (er) { $('#sterr', sh).textContent = er.message; busy(e.target, false); }
   };
 }
 

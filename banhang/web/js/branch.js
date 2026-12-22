@@ -146,16 +146,36 @@ export async function branchStockHtml(p) {
     <tr class="tsum"><td><b>Tổng</b></td><td class="n"><b>${qtyF(list.reduce((s, b) => s + (m.get(b.id) || 0), 0))}</b></td></tr></tbody></table></div>`;
 }
 
-// Ô chọn chi nhánh trên đầu trang
+// Ô chọn chi nhánh trên đầu trang (cạnh tên cửa hàng) – luôn hiện, kể cả khi mới có 1 chi nhánh
 export function branchSwitcher() {
-  if (!S.multi) return '';
-  return `<div class="bsw"><button class="tbtn" id="bswb" title="Chi nhánh đang làm việc">${'<svg class="ic"><use href="#i-home"/></svg>'}<span class="bswn">${esc(branchName(S.branch))}</span><svg class="ic sm"><use href="#i-chev"/></svg></button>
-    <div class="udrop bswd" hidden>${myBranches().map(b => `<a href="#" data-b="${b.id}"${b.id === S.branch ? ' class="on"' : ''}>${esc(b.name)}${b.address ? `<span>${esc(b.address)}</span>` : ''}</a>`).join('')}</div></div>`;
+  const L = myBranches(); if (!L.length && !isAdmin()) return '';
+  return `<div class="bsw"><button class="bswbtn" id="bswb" title="Chọn chi nhánh làm việc"><svg class="ic"><use href="#i-home"/></svg><span class="bswn">${esc(branchName(S.branch) || 'Chi nhánh')}</span><svg class="ic sm"><use href="#i-chev"/></svg></button>
+    <div class="udrop bswd" hidden><div class="bswh">Chi nhánh làm việc</div>${L.map(b => `<a href="#" data-b="${b.id}"${b.id === S.branch ? ' class="on"' : ''}><b>${esc(b.name)}</b>${b.address ? `<span>${esc(b.address)}</span>` : ''}</a>`).join('')}
+    ${isAdmin() ? `<div class="bswf"><button type="button" id="bswadd">+ Thêm chi nhánh</button><a href="#/caidat" id="bswman">Quản lý chi nhánh</a></div>` : ''}</div></div>`;
+}
+// Thêm chi nhánh nhanh từ ô chọn chi nhánh
+export function quickBranchForm() {
+  const sh = openModal(`${modalHead('Thêm chi nhánh')}<form class="fgrid" id="qbf">
+    <label class="f span2"><span>Tên chi nhánh / cửa hàng</span><input name="name" required placeholder="Vd: Chi nhánh Hà Đông"></label>
+    <label class="f span2"><span>Địa chỉ</span><input name="address"></label>
+    <label class="f"><span>Điện thoại</span><input name="phone" inputmode="tel"></label>
+    <p class="mute small span2">Chi nhánh mới có tồn kho, hóa đơn, sổ quỹ riêng (hàng hóa dùng chung, tồn ban đầu = 0). Muốn chuyển hàng sang thì dùng Hàng hóa → Chuyển hàng.</p>
+    <p class="err span2" id="qberr"></p><div class="mfoot span2"><button type="button" class="btn" data-close>Bỏ qua</button><button class="btn pri">Thêm chi nhánh</button></div></form>`);
+  $('#qbf', sh).onsubmit = async e => {
+    e.preventDefault(); const f = e.target, btn = $('.btn.pri', f); busy(btn, true);
+    try {
+      await rpc('bh_branch_save', { p: { id: null, name: f.elements.name.value.trim(), address: f.elements.address.value.trim(), phone: f.elements.phone.value.trim(), active: true } });
+      toast('Đã thêm chi nhánh'); S.loaded.p = 0; setTimeout(() => location.reload(), 500);
+    } catch (er) { $('#qberr', f).textContent = er.message; busy(btn, false); }
+  };
 }
 export function bindBranchSwitcher(onChange) {
   const btn = $('#bswb'); if (!btn) return;
   const d = $('.bswd');
-  btn.onclick = e => { e.stopPropagation(); $$('.udrop').forEach(x => { if (x !== d) x.hidden = true; }); d.hidden = !d.hidden; };
+  btn.onclick = e => { e.stopPropagation(); $$('.udrop, .ndrop').forEach(x => { if (x !== d) x.hidden = true; }); d.hidden = !d.hidden; };
+  d.onclick = e => e.stopPropagation();
+  const add = $('#bswadd'); if (add) add.onclick = () => { d.hidden = true; quickBranchForm(); };
+  const man = $('#bswman'); if (man) man.onclick = () => { d.hidden = true; sessionStorage.setItem('tnbh-set-tab', 'cn'); if (location.hash === '#/caidat') onChange(); };
   document.addEventListener('click', () => { d.hidden = true; });
   $$('a[data-b]', d).forEach(a => a.onclick = async e => {
     e.preventDefault(); d.hidden = true; const id = +a.dataset.b; if (id === S.branch) return;
