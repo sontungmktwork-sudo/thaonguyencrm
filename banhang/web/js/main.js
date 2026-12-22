@@ -139,7 +139,7 @@ function shell() {
   const menu = MENU.filter(x => x[2]()).map(x => [x[0], x[1], x[2], (x[3] || []).map(([h, it]) => [h, it.filter(i => i[2]())]).filter(c => c[1].length)]).filter(x => !(MENU.find(y => y[0] === x[0])[3]) || x[3].length);
   app.innerHTML = `<header class="top"><a class="brand" href="#/tongquan"><img src="logo-mark.png" alt=""><b>${esc(S.shop.name || 'Thảo Nguyên Bán Hàng')}</b></a>
       <div class="tright">${branchSwitcher()}<button class="tbtn" id="thelp">${icon('chat')}<span>Hỗ trợ</span></button><button class="tbtn" id="tclock">${icon('clock')}<span>Chấm công</span></button>
-      <button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
+      <div class="nmenu"><button class="ibtn" id="tbell" title="Thông báo">${icon('bell')}<i class="dotn" hidden></i></button><div class="ndrop" hidden></div></div><a class="ibtn" href="#/caidat" title="Thiết lập">${icon('gear')}</a>
       <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
         <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a>${isAdmin() ? `<a href="#/lichsu">${icon('clock')} Lịch sử thao tác</a>` : ''}<a href="#/dangnhap">${icon('user')} Lịch sử đăng nhập</a><a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
     <nav class="menu"><div class="mwrap">${menu.map(([k, l, , cols]) => cols.length ? `<div class="mi has" data-k="${k}"><button class="ml">${l}</button><div class="mdrop${cols.length > 1 ? ' mega' : ''}">${cols.map(([h, it]) => `<div class="mcol">${h ? `<div class="mch">${h}</div>` : ''}${it.map(([sk, sl]) => `<a href="#/${sk}" data-sk="${sk}">${sl}</a>`).join('')}</div>`).join('')}</div></div>` : `<div class="mi" data-k="${k}"><a class="ml" href="#/${k}">${l}</a></div>`).join('')}</div>
@@ -153,13 +153,14 @@ function shell() {
     $('.ml', mi).onclick = e => { e.stopPropagation(); const open = mi.classList.contains('open'); $$('.mi.open').forEach(x => x.classList.remove('open')); if (!open) mi.classList.add('open'); };
     $$('.mdrop a', mi).forEach(a => a.addEventListener('click', () => { mi.classList.remove('open'); mi.classList.add('closing'); setTimeout(() => mi.classList.remove('closing'), 400); }));
   });
-  document.addEventListener('click', () => { $$('.mi.open').forEach(x => x.classList.remove('open')); const u = $('.udrop'); if (u) u.hidden = true; });
-  $('#ubtn').onclick = e => { e.stopPropagation(); const u = $('.udrop'); u.hidden = !u.hidden; };
+  document.addEventListener('click', () => { $$('.mi.open').forEach(x => x.classList.remove('open')); const u = $('.udrop'); if (u) u.hidden = true; const nd = $('.ndrop'); if (nd) nd.hidden = true; });
+  $('#ubtn').onclick = e => { e.stopPropagation(); const u = $('.udrop'); u.hidden = !u.hidden; const nd = $('.ndrop'); if (nd) nd.hidden = true; };
   $('#umine').onclick = () => { sessionStorage.setItem('tnbh-set-tab', 'me'); };
   $('#ulogout').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
   $('#tclock').onclick = () => clockBox().catch(fail);
   $('#thelp').onclick = () => openModal(`${modalHead('Hỗ trợ sử dụng')}<ul class="help"><li><b>Bán hàng:</b> bấm nút <b>Bán hàng</b> góc phải. Tìm hàng (F3), chọn khách (F4), thanh toán (F9).</li><li><b>Thêm hàng hóa:</b> Hàng hóa → Danh sách hàng hóa → <b>+ Tạo mới</b> hoặc <b>Import file</b> (có file mẫu).</li><li><b>Nhập hàng:</b> Mua hàng → Nhập hàng → <b>+ Nhập hàng</b>. Tồn kho và giá vốn tự cập nhật.</li><li><b>Bán giao hàng:</b> trong màn hình bán hàng chọn <b>Bán giao hàng</b>, theo dõi ở Đơn hàng → Vận đơn.</li><li><b>Nhân viên:</b> Nhân viên → Danh sách nhân viên → <b>+ Nhân viên</b>, chọn quyền cho từng người.</li><li><b>Website bán hàng:</b> Bán online → Website bán hàng → bật “Mở bán online”, gửi link cho khách.</li></ul>`);
-  $('#tbell').onclick = () => notifications(true);
+  $('#tbell').onclick = e => { e.stopPropagation(); const nd = $('.ndrop'), u = $('.udrop'); if (u) u.hidden = true; if (!nd.hidden) { nd.hidden = true; return; } nd.innerHTML = '<div class="ndh"><b>Thông báo</b></div><div class="center"><div class="spin"></div></div>'; nd.hidden = false; notifications(true); };
+  $('.ndrop').onclick = e => { e.stopPropagation(); if (e.target.closest('a')) $('.ndrop').hidden = true; };
   bindBranchSwitcher(() => { notifications(false); route(); });
   notifications(false);
   $('#more').onclick = () => {
@@ -177,11 +178,11 @@ async function notifications(show) {
       (S.branch ? sb.from('bh_lots').select('id,expiry').gt('stock', 0).eq('branch_id', S.branch) : sb.from('bh_lots').select('id,expiry').gt('stock', 0)).not('expiry', 'is', null).limit(2000).then(ok).then(l => l.filter(x => daysTo(x.expiry) <= 30)).catch(() => [])]);
     const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0) + (exp.length ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
     if (!show) return;
-    const sh = openModal(`${modalHead('Thông báo')}<div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
+    const nd = $('.ndrop'); if (!nd || nd.hidden) return;
+    nd.innerHTML = `<div class="ndh"><b>Thông báo</b>${n ? `<span class="mute small">${n} mục</span>` : ''}</div><div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
       ${low.length ? `<a href="#/canhbaoton" class="noti">${icon('box')}<div><b>${low.length} hàng hết hoặc sắp hết</b><span>${esc(low.slice(0, 4).map(r => r.p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
-      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${n ? '' : '<p class="mute center-t">Không có thông báo mới.</p>'}</div>`);
-    $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
-  } catch (e) { if (show) fail(e); }
+      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${n ? '' : '<p class="mute center-t" style="padding:16px 0">Không có thông báo mới.</p>'}</div>`;
+  } catch (e) { if (show) { const nd = $('.ndrop'); if (nd) nd.innerHTML = `<div class="ndh"><b>Thông báo</b></div><p class="red small" style="padding:10px">${esc(e.message || 'Không tải được thông báo')}</p>`; } }
 }
 
 async function route() {

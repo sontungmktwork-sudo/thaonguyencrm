@@ -587,3 +587,11 @@ tr.done td{background:#f4fbf6}
 .ptmain>.page{padding:0;max-width:none}
 .ptmain>.lp{padding:0;min-height:0}
 @media (max-width:900px){.ptw,.ptw.mini{grid-template-columns:minmax(0,1fr);padding:10px 12px;gap:10px}.ptside{position:static;max-height:none}.ptside nav,.ptcol{display:none}.ptsel{display:block;width:calc(100% - 20px)}.ptw.mini .pth b{display:inline}}
+
+/* Thông báo: danh sách đổ xuống dưới chuông */
+.nmenu{position:relative}
+.ndrop{position:absolute;right:-8px;top:calc(100% + 6px);width:380px;max-width:calc(100vw - 24px);max-height:min(70vh,520px);overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.15);z-index:45;padding:6px}
+.ndrop[hidden]{display:none}
+.ndh{display:flex;justify-content:space-between;align-items:center;padding:8px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.ndrop .center{padding:20px 0}
+@media (max-width:600px){.ndrop{position:fixed;right:12px;left:12px;width:auto;top:calc(var(--top, 50px) + env(safe-area-inset-top) + 4px)}}
