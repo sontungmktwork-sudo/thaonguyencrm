@@ -150,7 +150,14 @@ function shell() {
     // Khung thả xuống không tràn mép phải màn hình
     const fit = () => { const d = $('.mdrop', mi); if (!d) return; d.style.left = '0px'; requestAnimationFrame(() => { const r = d.getBoundingClientRect(); if (r.width && r.right > innerWidth - 8) d.style.left = Math.min(0, innerWidth - 8 - r.right) + 'px'; }); };
     mi.addEventListener('mouseenter', fit); $('.ml', mi).addEventListener('click', fit);
-    $('.ml', mi).onclick = e => { e.stopPropagation(); const open = mi.classList.contains('open'); $$('.mi.open').forEach(x => x.classList.remove('open')); if (!open) mi.classList.add('open'); };
+    // Bấm tên tab = vào ngay trang đầu tiên của tab (rê chuột vẫn hiện danh sách mục nhỏ).
+    // Máy cảm ứng không rê chuột được: chạm lần 1 mở danh sách, chạm lần 2 vào trang.
+    $('.ml', mi).onclick = e => {
+      e.stopPropagation(); const open = mi.classList.contains('open'), pref = { muahang: 'nhaphang', donhang: 'hoadon' }[mi.dataset.k], first = (pref && $('.mdrop a[data-sk="' + pref + '"]', mi)) || $('.mdrop a', mi);
+      const go = () => { $$('.mi.open').forEach(x => x.classList.remove('open')); mi.classList.add('closing'); setTimeout(() => mi.classList.remove('closing'), 400); if (first) location.hash = first.getAttribute('href'); };
+      if (matchMedia('(hover:hover)').matches || open) return go();
+      $$('.mi.open').forEach(x => x.classList.remove('open')); mi.classList.add('open');
+    };
     $$('.mdrop a', mi).forEach(a => a.addEventListener('click', () => { mi.classList.remove('open'); mi.classList.add('closing'); setTimeout(() => mi.classList.remove('closing'), 400); }));
   });
   document.addEventListener('click', () => { $$('.mi.open').forEach(x => x.classList.remove('open')); const u = $('.udrop'); if (u) u.hidden = true; const nd = $('.ndrop'); if (nd) nd.hidden = true; });
