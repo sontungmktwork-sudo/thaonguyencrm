@@ -61,7 +61,7 @@ export async function pageReorder(m) {
   if (!can('nhap')) return noPerm(m);
   m.innerHTML = '<div class="page"><div class="center"><div class="spin"></div></div></div>';
   await Promise.all([loadProducts(), ensure('s')]);
-  const [sold, psup, pos] = await Promise.all([rpc('bh_sales_qty', { p_days: 30 }), rpc('bh_product_suppliers'), sb.from('bh_purchase_orders').select('items,status').in('status', ['tam', 'da_dat']).then(ok)]);
+  const [sold, psup, pos] = await Promise.all([rpc('bh_sales_qty', { p_days: 30 }), rpc('bh_product_suppliers'), sb.from('bh_purchase_orders').select('items,status').in('status', ['tam', 'da_dat', 'nhap_mot_phan']).then(ok)]);
   const onOrder = {}; pos.forEach(po => (po.items || []).forEach(i => { onOrder[i.product_id] = (onOrder[i.product_id] || 0) + +i.qty; }));
   const SEL = new Map();
   const calcRows = () => S.products.filter(p => p.active && p.track_stock && p.kind === 'hang').map(p => {

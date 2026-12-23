@@ -480,11 +480,11 @@ function purchasePay(r, after) {
   $('#ppok', sh).onclick = async e => { busy(e.target, true); try { const x = await rpc('bh_purchase_pay', { p: { id: r.id, amount: parseMoney($('#ppa', sh).value), method: $('#ppm', sh).value, note: $('#ppn', sh).value } }); closeModal(); toast('Đã tạo phiếu chi ' + x.code); loadSuppliers(); after(); } catch (er) { $('#pperr', sh).textContent = er.message; busy(e.target, false); } };
 }
 const PRE = {};
-function supplierBox(D, redraw) {
+export function supplierBox(D, redraw) {
   const s = D.sup ? S.suppliers.find(x => x.id === D.sup) : null;
   return s ? `<div class="custsel"><div><b>${esc(s.name)}</b><div class="mute small">${esc(s.phone || s.code)}${s.debt ? ` · nợ ${money(s.debt)}` : ''}</div></div><button class="x" id="nsx">×</button></div>` : `<div class="row"><div class="srch grow">${icon('search')}<input id="nsq" placeholder="Tìm nhà cung cấp"></div><button class="btn icon" id="nsadd" title="Thêm">+</button></div>`;
 }
-function bindSupplier(el, D, redraw) {
+export function bindSupplier(el, D, redraw) {
   const x = $('#nsx', el); if (x) { x.onclick = () => { D.sup = null; redraw(); }; return; }
   picker($('#nsq', el), { list: () => S.suppliers, text: s => s.name, keys: s => s.phone + ' ' + s.code, sub: s => esc(s.phone || s.code), extra: '+ Thêm nhà cung cấp mới', onExtra: v => quickSupplier(v, r => { D.sup = r.id; redraw(); }), onPick: s => { D.sup = s.id; redraw(); } });
   $('#nsadd', el).onclick = () => quickSupplier('', r => { D.sup = r.id; redraw(); });
@@ -508,7 +508,7 @@ async function purchaseEditor(m, draftId) {
     if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = '#/nhaphang'; return; }
     init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
   } else if (PRE.copy) { fromData(PRE.copy); PRE.copy = null; }
-  else if (PO_PRE.po) { const po = PO_PRE.po; PO_PRE.po = null; init.po = po; init.sup = po.supplier_id; init.note = 'Từ ' + po.code; po.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: i.cost, disc: 0 }); }); }
+  else if (PO_PRE.po) { const po = PO_PRE.po; PO_PRE.po = null; init.po = po; init.sup = po.supplier_id; init.note = 'Từ ' + po.code; init.discount = po.discount || 0; po.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: +i.cost, disc: +i.disc || 0, note: i.note || '' }); }); }
   const dataOf = D => ({ sup: D.sup || null, discount: D.discount || 0, paid: D.paid == null ? null : D.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null, po_code: D.po ? D.po.code : null,
     items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, cost: i.cost, disc: i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials })) });
   docEditor(m, {

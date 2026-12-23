@@ -54,8 +54,8 @@ export const printWriteoff = (w, nb) => printDoc({ title: nb ? 'PHIẾU XUẤT D
 
 export const printPO = r => printDoc({ title: 'PHIẾU ĐẶT HÀNG NHẬP', code: r.code, date: r.created_at,
   meta: [['Nhà cung cấp', esc(r.supplier_name || '—')], r.expected_at ? ['Ngày nhận dự kiến', esc(r.expected_at.split('-').reverse().join('/'))] : null, ['Người đặt', esc(nameOf(r.staff))]],
-  cols: [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: 'SL', n: 1, r: i => q(i.qty) }, { t: 'Đơn giá', n: 1, r: i => m(i.cost) }, { t: 'Thành tiền', n: 1, r: i => m(Math.round(i.cost * i.qty)) }], items: r.items || [],
-  totals: [['Tổng tiền', m(r.total), 1]], note: r.note, signs: ['Nhà cung cấp', 'Người đặt hàng'] });
+  cols: [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: 'SL', n: 1, r: i => q(i.qty) }, { t: 'Đơn giá', n: 1, r: i => m(i.cost) }, { t: 'Giảm giá', n: 1, r: i => i.disc ? m(i.disc) : '' }, { t: 'Thành tiền', n: 1, r: i => m(Math.round(Math.max(0, i.cost - (i.disc || 0)) * i.qty)) }], items: r.items || [],
+  totals: [r.discount ? ['Tổng tiền hàng', m(r.subtotal || r.total)] : null, r.discount ? ['Giảm giá', m(r.discount)] : null, ['Cần trả NCC', m(r.total), 1]].filter(Boolean), note: r.note, signs: ['Nhà cung cấp', 'Người đặt hàng'] });
 
 export const printTransfer = r => printDoc({ title: 'PHIẾU CHUYỂN HÀNG', code: r.code, date: r.sent_at || r.created_at,
   meta: [['Từ chi nhánh', esc(branchName(r.from_branch))], ['Tới chi nhánh', esc(branchName(r.to_branch))], ['Người chuyển', esc(nameOf(r.staff))], r.recv_staff ? ['Người nhận', esc(nameOf(r.recv_staff))] : null],
