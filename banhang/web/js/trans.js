@@ -107,10 +107,10 @@ const closeIfModal = el => { if (el.closest('.modal')) closeModal(); };
 function copyInvoice(inv, items, edit = false) {
   const L = items.filter(i => i.product_id && !i.gift).map(i => ({ product_id: i.product_id, qty: +i.qty, price: +i.price, discount: +(i.discount || 0), unit_id: i.unit_id || null, unit: i.unit, rate: +(i.rate || 1), note: i.note || '' }));
   if (!L.length) return toast('Hóa đơn không có hàng để sao chép', true);
-  // Chỉnh sửa: mở hóa đơn ở màn hình bán hàng; khi thanh toán, hóa đơn cũ tự hủy và lập hóa đơn mới
+  // Chỉnh sửa: mở hóa đơn ở màn hình bán hàng; khi thanh toán, ghi đè vào chính hóa đơn cũ (giữ mã, ngày bán, người bán)
   sessionStorage.setItem('tnbh-pos-pre', JSON.stringify({ customer: inv.customer_id || null, note: edit ? (inv.note || '') : 'Sao chép từ ' + inv.code, items: L, ...(edit ? { replace: { id: inv.id, code: inv.code, paid: inv.paid } } : {}) }));
   while (document.querySelector('.modal')) closeModal();
-  location.hash = '#/banhang'; toast(edit ? 'Đang sửa ' + inv.code + ' – sửa hàng rồi bấm Thanh toán để lưu' : 'Đã sao chép ' + inv.code + ' sang đơn mới', 5000);
+  location.hash = '#/banhang'; toast(edit ? 'Đang sửa ' + inv.code + ' – sửa xong bấm Thanh toán để lưu (giữ nguyên mã hóa đơn)' : 'Đã sao chép ' + inv.code + ' sang đơn mới', 5000);
 }
 // Mã QR chuyển khoản cho hóa đơn (số tiền còn phải trả, nội dung = mã hóa đơn)
 function invoiceQr(inv, owe) {

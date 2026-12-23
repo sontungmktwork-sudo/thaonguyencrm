@@ -191,7 +191,7 @@ function drawModes() {
 }
 function drawCart() {
   const t = T(), el = $('#cart'), edit = can('sua_gia');
-  const rb = t.replace ? `<div class="repbar">✎ Đang sửa hóa đơn <b>${esc(t.replace.code)}</b> – bấm Thanh toán để lưu (hóa đơn cũ sẽ tự hủy, lập hóa đơn mới). <button class="lnk" id="repx">Bỏ sửa</button></div>` : '';
+  const rb = t.replace ? `<div class="repbar">✎ Đang sửa hóa đơn <b>${esc(t.replace.code)}</b> – sửa hàng, số lượng, giá rồi bấm Thanh toán để lưu (giữ nguyên mã hóa đơn, ngày bán, người bán). <button class="lnk" id="repx">Bỏ sửa</button></div>` : '';
   if (!t.items.length) el.innerHTML = rb + `<div class="cempty">${icon('cart')}<p><b>Chưa có hàng trong ${t.type === 'dh' ? 'phiếu đặt' : 'đơn'}</b><br><span class="mute">Tìm hàng ở ô phía trên (F3), quét mã vạch${t.mode === 'thuong' ? ' hoặc chọn hàng bên cạnh' : ''}.</span></p></div>`;
   else {
     el.innerHTML = rb + `<div class="clh"><span>#</span><span>Mã hàng · Tên hàng</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span><span></span></div>` + t.items.map((i, k) => {
@@ -457,7 +457,7 @@ async function pay() {
       if (!t.client_ref) { t.client_ref = newRef(); save(); }
       const payload = { client_ref: t.client_ref, items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery,
         use_promo: t.use_promo !== false, voucher: t.voucher || '', points_used: c.pts || 0, surcharges: t.surcharges || [], payments: t.payments ? t.payments.filter(x => x.amount > 0) : null };
-      try { r = t.replace ? await rpc('bh_invoice_replace', { p_old: t.replace.id, p: payload }) : await rpc('bh_checkout', { p: payload }); if (t.replace) toast(`Đã sửa ${t.replace.code} → hóa đơn mới ${r.code}`, 6000); }
+      try { r = t.replace ? await rpc('bh_invoice_edit', { p_old: t.replace.id, p: payload }) : await rpc('bh_checkout', { p: payload }); if (t.replace) toast(`Đã lưu thay đổi hóa đơn ${r.code}`, 6000); }
       catch (e) {
         if (!isNetErr(e)) throw e;
         const cu = S.customers.find(x => x.id === t.customer);

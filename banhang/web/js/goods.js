@@ -7,7 +7,7 @@ import {
 import { addPrint, printCheck, printWriteoff } from './print.js';
 
 export const noPerm = m => { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem mục này</h2><p class="mute">Hãy nhờ chủ cửa hàng cấp quyền ở mục Nhân viên.</p></div></div>`; };
-export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
+export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', sua_ban: 'Sửa hóa đơn (hoàn kho hàng cũ)', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
 
 // ---------- khung soạn phiếu có danh sách hàng (nhập hàng, trả hàng nhập, kiểm kho, xuất hủy) ----------
 // cfg: {title, back, cols:[{k,t,type:'qty'|'money'|'show', def:p=>v, show:it=>html}], line:it=>number, side:(D,redraw)=>html, bindSide:(el,D,redraw), allowAll, filterP}
