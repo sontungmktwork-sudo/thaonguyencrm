@@ -35,9 +35,9 @@ export const printPurchase = (r, items, o = {}) => printDoc({ ...o, title: 'PHI�
   note: r.note, signs: ['Người giao hàng', 'Thủ kho', 'Người lập phiếu'] });
 
 export const printReturn = r => printDoc({ title: 'PHIẾU TRẢ HÀNG', code: r.code, date: r.created_at,
-  meta: [['Khách hàng', esc(r.customer_name)], ['Hóa đơn gốc', esc(r.invoice_code)], ['Người nhận trả', esc(nameOf(r.staff))]],
+  meta: [['Khách hàng', esc(r.customer_name)], ['Hóa đơn gốc', r.invoice_code ? esc(r.invoice_code) : 'Trả nhanh (không theo hóa đơn)'], ['Người nhận trả', esc(nameOf(r.staff))]],
   cols: [{ t: 'Tên hàng', r: i => esc(i.name) }, { t: 'SL', n: 1, r: i => q(i.qty) }, { t: 'Giá trả', n: 1, r: i => m(i.price) }, { t: 'Thành tiền', n: 1, r: i => m(Math.round(i.price * i.qty)) }], items: r.items || [],
-  totals: [['Cần trả khách', m(r.total), 1], ['Đã trả khách', m(r.refund)]], note: r.note, signs: ['Khách hàng', 'Người lập phiếu'] });
+  totals: [r.fee ? ['Phí trả hàng', m(r.fee)] : null, ['Cần trả khách', m(r.total), 1], ['Đã trả khách', m(r.refund)], r.total > r.refund ? ['Trừ vào công nợ', m(r.total - r.refund)] : null], note: r.note, signs: ['Khách hàng', 'Người lập phiếu'] });
 
 export const printPurchaseReturn = r => printDoc({ title: 'PHIẾU TRẢ HÀNG NHẬP', code: r.code, date: r.created_at,
   meta: [['Nhà cung cấp', esc(r.supplier_name)], ['Người tạo', esc(nameOf(r.staff))]],

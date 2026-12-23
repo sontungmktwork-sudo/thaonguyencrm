@@ -98,7 +98,7 @@ export async function invoiceDetail(id, box, after) {
         if (!await confirmBox(`Hủy hóa đơn <b>${esc(inv.code)}</b>? Hàng được cộng lại vào kho, các phiếu thu và công nợ của hóa đơn bị hủy theo.`, 'Hủy hóa đơn')) return;
         try { await rpc('bh_cancel_invoice', { p_id: inv.id }); toast('Đã hủy ' + inv.code); loadProducts(); loadCustomers(); closeIfModal(el); after && after(); } catch (e) { fail(e); }
       };
-      const rt = b('ret'); if (rt) rt.onclick = () => returnForm(inv, items, after);
+      const rt = b('ret'); if (rt) rt.onclick = () => { sessionStorage.setItem('tnbh-pos-ret', String(inv.id)); while (document.querySelector('.modal')) closeModal(); location.hash = '#/banhang'; };
     }
   });
 }
@@ -217,7 +217,7 @@ export async function pageReturns(m) {
     foot: l => ['', '', '', '', money(sumBy(l, r => r.total)), money(sumBy(l, r => r.refund)), ''],
     empty: 'Chưa có phiếu trả hàng',
     detail: (r, box) => { setTimeout(() => addPrint(box, () => printReturn(r)), 0); box.innerHTML = `<div class="dtitle">${esc(r.code)}</div>${kvGrid([['Mã trả hàng', esc(r.code)], ['Hóa đơn gốc', r.invoice_code ? esc(r.invoice_code) : '<span class="bdg">Trả nhanh</span>'], ['Thời gian', dt(r.created_at)], ['Khách hàng', esc(r.customer_name)], ['Người nhận trả', esc(nameOf(r.staff))], ['Phương thức', METHODS[r.method] || ''], ['Ghi chú', esc(r.note || '—')]])}${table(r.items, [{ t: 'Tên hàng', k: 'name' }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) }, { t: 'Giá trả', n: 1, r: i => money(i.price) }, { t: 'Thành tiền', n: 1, r: i => money(i.price * i.qty) }]).html}<div class="totals"><div class="big"><span>Cần trả khách</span><b>${money(r.total)}</b></div><div><span>Đã trả khách</span><b>${money(r.refund)}</b></div></div>`; },
-    bind: (root, api) => { const n = $('#tnew', root); if (n) n.onclick = () => pickInvoiceToReturn(api.reload); const q = $('#tquick', root); if (q) q.onclick = () => quickReturnForm(api.reload); }
+    bind: (root, api) => { const go = k => { sessionStorage.setItem('tnbh-pos-ret', k); location.hash = '#/banhang'; }; const n = $('#tnew', root); if (n) n.onclick = () => go('pick'); const q = $('#tquick', root); if (q) q.onclick = () => go('quick'); }
   });
 }
 // Trả nhanh: khách mang hàng trả, không cần tìm hóa đơn. Có thể đổi luôn sang hàng mới (khách trả thêm / nhận lại phần chênh).

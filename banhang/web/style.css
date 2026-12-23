@@ -698,3 +698,13 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 .qrbox img{width:260px;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
 .qrinfo{display:flex;flex-direction:column;gap:8px}.qrinfo>div{display:flex;justify-content:space-between;gap:10px}.qrinfo span{color:var(--ink2)}
 @media (max-width:760px){.qrbox{grid-template-columns:1fr}.qrbox img{margin:auto}}
+
+/* Tab trả hàng trong màn hình bán hàng */
+.ptab.th{background:#fff7ed;color:#c2410c}.ptab.th.on{background:#fff;color:#c2410c}
+.rhead{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);background:#fff7ed}
+.rsec{border-bottom:1px solid var(--line)}.rsec h3{margin:0;padding:10px 12px 6px;font-size:14px}.rsec .row{padding-right:12px;align-items:center}
+.rbox .sumrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0}.rbox .sumrow input{width:130px;text-align:right}
+.rbox .sumrow.big{font-size:16px;font-weight:700}.rbox #rnote{width:100%;margin-top:8px;height:34px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.rbox .chips{margin-top:8px}
+.rpk{gap:10px;align-items:center;flex-wrap:wrap}.rpl tbody tr{cursor:pointer}.rpl tbody tr:hover td{background:#f8fafc}
+.rl .cp input{width:100px;text-align:right}

@@ -2,7 +2,7 @@ import { pickSerials } from './goods.js';
 import { newRef, isNetErr, queueSale, badgeQ, offlineBox, syncQ, showCart, showThanks, openCustomerScreen } from './more3.js';
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
 import { tierOf, parseScale, saveSnap, readSnap, qtyArrows, withOldDebt } from './core.js';
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl, table, dt } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl, table, dt, nameOf } from './core.js';
 
 const KEY = 'tnbh-pos-v2';
 let P = load(), PB = [], PBI = [], SHIP = [], PU = [];
@@ -39,6 +39,7 @@ const calc = t => {
 const sigOf = t => JSON.stringify([t.items.map(i => [i.product_id, i.qty, i.price, i.unit_id || 0]), t.customer || 0, t.voucher || '']);
 let pvTimer;
 function refreshPromo() {
+  if (T().type === 'th') return;
   const t = T(), sig = sigOf(t);
   if (pv(t).sig === sig || pv(t).loading === sig) return;
   PV.set(t, { ...pv(t), loading: sig });
@@ -92,6 +93,8 @@ export async function renderPOS(main) {
       P.tabs.push(t); P.cur = P.tabs.length - 1; save();
     }
   } catch (e) { /* bỏ qua */ }
+  let RETQ = null; try { RETQ = sessionStorage.getItem('tnbh-pos-ret'); sessionStorage.removeItem('tnbh-pos-ret'); } catch (e) { /* bỏ qua */ }
+  if (RETQ) setTimeout(() => { if (RETQ === 'pick') returnPicker(); else if (RETQ === 'quick') openQuickReturn(); else openReturnTab(+RETQ); }, 300);
   const SN = S.offline ? (readSnap() || {}) : null;
   if (SN) { [PB, PBI, SHIP, PU] = [SN.pb || [], SN.pbi || [], SN.ship || [], SN.pu || []]; } else
   [PB, PBI, SHIP, PU] = await Promise.all([sb.from('bh_pricebooks').select('*').eq('active', true).order('name').then(ok), sb.from('bh_pricebook_items').select('*').then(ok), sb.from('bh_shippers').select('*').order('name').then(ok), sb.from('bh_product_units').select('*').order('rate').then(ok)]).then(r => { saveSnap({ pb: r[0], pbi: r[1], ship: r[2], pu: r[3] }); return r; }).catch(() => { const s = readSnap() || {}; return [s.pb || [], s.pbi || [], s.ship || [], s.pu || []]; });
@@ -99,7 +102,7 @@ export async function renderPOS(main) {
     <header class="ptop">
       <div class="srch psrch">${icon('search')}<input id="psq" placeholder="Tìm hàng hóa (F3)" autocomplete="off" enterkeyhint="search"><button class="sbtn" id="pscan" title="Quét mã vạch">${icon('scan')}</button></div>
       <div class="ptabs" id="ptabs"></div>
-      <div class="pright"><button class="pbtn offq" hidden title="Hóa đơn bán lúc mất mạng"></button><span class="puser">${esc(S.me.name)}</span><button class="pbtn" id="pmenu" title="Menu">${icon('menu')}</button></div>
+      <div class="pright"><button class="pbtn offq" hidden title="Hóa đơn bán lúc mất mạng"></button>${can('tra') ? `<button class="pbtn" id="pret" title="Trả hàng">${icon('undo')}</button>` : ''}<button class="pbtn" id="preprint" title="In lại hóa đơn vừa bán">${icon('print')}</button><span class="puser">${esc(S.me.name)}</span><button class="pbtn" id="pmenu" title="Menu">${icon('menu')}</button></div>
     </header>
     <section class="posl"><div class="pmodes-m chips" id="pmodesM"></div><div class="cart" id="cart"></div><div id="pgridL"></div>
       <div class="pbottom"><input id="pnote" placeholder="Ghi chú đơn hàng"><div class="pmodes" id="pmodes"></div></div></section>
@@ -116,6 +119,8 @@ export async function renderPOS(main) {
     onPick: p => { add(p); q.value = ''; q.focus(); }
   });
   $('#pscan').onclick = async () => { const c = await scanCode(); if (!c) return; const sc = parseScale(c); if (sc) return add(sc.p, sc.qty); const p = byCode(c); if (p) add(p); else if (!await bySerial(c).catch(() => false)) toast('Không có hàng mã ' + c, true); };
+  const prt = $('#pret'); if (prt) prt.onclick = () => returnPicker();
+  $('#preprint').onclick = () => reprintLast();
   $('#pmenu').onclick = () => {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>
@@ -154,6 +159,7 @@ async function bySerial(v) {
   add(p, 1, null, [r.serial]); return true;
 }
 function add(p, n = 1, u = null, ser = null) {
+  if (T().type === 'th') return addRet(p, n, u);
   if (p.track_serial && T().type === 'hd' && !ser) {
     const t0 = T(), ex = t0.items.find(i => i.product_id === p.id && i.serials);
     pickSerials(p, ex ? ex.serials : []).then(r => { if (r === null) return; if (ex) { ex.serials = r; ex.qty = r.length; if (!r.length) t0.items.splice(t0.items.indexOf(ex), 1); save(); drawCart(); drawRight(); drawTabs(); } else if (r.length) add(p, r.length, u, r); }).catch(fail);
@@ -170,7 +176,7 @@ function add(p, n = 1, u = null, ser = null) {
 function drawAll() { drawTabs(); drawModes(); drawCart(); drawRight(); $('#pnote').value = T().note || ''; }
 function drawTabs() {
   const el = $('#ptabs');
-  el.innerHTML = P.tabs.map((t, i) => `<button class="ptab${i === P.cur ? ' on' : ''}${t.type === 'dh' ? ' dh' : ''}" data-i="${i}">${t.type === 'dh' ? icon('clip') : ''}${esc(t.name)}${t.items.length ? ` <small>${t.items.length}</small>` : ''}<span class="tx" data-x="${i}" title="Đóng">×</span></button>`).join('')
+  el.innerHTML = P.tabs.map((t, i) => `<button class="ptab${i === P.cur ? ' on' : ''}${t.type === 'dh' ? ' dh' : ''}${t.type === 'th' ? ' th' : ''}" data-i="${i}">${t.type === 'dh' ? icon('clip') : t.type === 'th' ? icon('undo') : ''}${esc(t.name)}${t.items.length ? ` <small>${t.items.length}</small>` : ''}<span class="tx" data-x="${i}" title="Đóng">×</span></button>`).join('')
     + `<button class="ptab add" id="tadd" title="Thêm hóa đơn">+</button><button class="ptab add" id="tadd2" title="Thêm đặt hàng">${icon('clip')}+</button>`;
   $$('.ptab[data-i]', el).forEach(b => b.onclick = e => { if (e.target.dataset.x !== undefined) return closeTab(+e.target.dataset.x); P.cur = +b.dataset.i; save(); drawAll(); });
   $('#tadd').onclick = () => { P.tabs.push(newTab('hd', nextName('hd'))); P.cur = P.tabs.length - 1; save(); drawAll(); };
@@ -190,6 +196,7 @@ function drawModes() {
   $('#pos').dataset.mode = t.mode;
 }
 function drawCart() {
+  if (T().type === 'th') return drawReturnCart(T());
   const t = T(), el = $('#cart'), edit = can('sua_gia');
   const rb = t.replace ? `<div class="repbar">✎ Đang sửa hóa đơn <b>${esc(t.replace.code)}</b> – sửa hàng, số lượng, giá rồi bấm Thanh toán để lưu (giữ nguyên mã hóa đơn, ngày bán, người bán). <button class="lnk" id="repx">Bỏ sửa</button></div>` : '';
   if (!t.items.length) el.innerHTML = rb + `<div class="cempty">${icon('cart')}<p><b>Chưa có hàng trong ${t.type === 'dh' ? 'phiếu đặt' : 'đơn'}</b><br><span class="mute">Tìm hàng ở ô phía trên (F3), quét mã vạch${t.mode === 'thuong' ? ' hoặc chọn hàng bên cạnh' : ''}.</span></p></div>`;
@@ -359,6 +366,7 @@ function deliveryHtml(t) {
     <input id="dn" class="wide" placeholder="Ghi chú cho người giao" value="${esc(d.note || '')}"></div>`;
 }
 function drawRight() {
+  if (T().type === 'th') return drawReturnRight(T());
   refreshPromo();
   const t = T(), c = calc(t), el = $('#posr'), dh = t.type === 'dh';
   try { showCart(t, c); } catch (e) { /* bỏ qua */ }
@@ -441,6 +449,7 @@ function quickCustomer(name, redraw) {
 
 let paying = false;
 async function pay() {
+  if (T().type === 'th') return submitReturn();
   const t = T(); if (!t.items.length || paying) return;
   if ((t.mode === 'thuong' || t.mode === 'giao') && !isPhone() && !document.querySelector('.modal #ppay')) return payModal();
   const c = calc(t), dh = t.type === 'dh', giao = t.mode === 'giao';
@@ -504,4 +513,182 @@ function multiPay(t, c, redraw) {
   const upd = () => { const v = $$('.mp', sh).reduce((s, i) => s + parseMoney(i.value), 0); $('#mpt', sh).textContent = money(v) + (v < c.need ? ` (thiếu ${money(c.need - v)})` : v > c.need ? ` (thừa ${money(v - c.need)})` : ''); };
   $$('.mp', sh).forEach(i => i.addEventListener('input', upd)); upd();
   $('#mpok', sh).onclick = () => { const arr = $$('.mp', sh).map(i => ({ method: i.dataset.m, amount: parseMoney(i.value) })).filter(x => x.amount > 0); t.payments = arr.length ? arr : null; save(); closeModal(); redraw(); };
+}
+
+// ======================= TRẢ HÀNG (giống KiotViet: tab trả hàng ngay trong màn hình bán hàng) =======================
+// Tab loại 'th': t.inv (hóa đơn gốc, null = trả nhanh), t.ret (hàng trả), t.items (hàng đổi), t.fee (phí trả hàng), t.refund (tiền trả khách)
+function retTab(inv, lines) {
+  const t = newTab('hd', 0);
+  Object.assign(t, { type: 'th', name: inv ? 'Trả hàng ' + inv.code : 'Trả nhanh', inv: inv ? { id: inv.id, code: inv.code, customer_id: inv.customer_id, customer_name: inv.customer_name, subtotal: +inv.subtotal, total: +inv.total, ship_fee: +(inv.ship_fee || 0), surcharge: +(inv.surcharge || 0), returned: +(inv.returned || 0), created_at: inv.created_at } : null,
+    ret: lines || [], customer: inv ? inv.customer_id : null, fee: 0, refund: null, addTo: inv ? 'doi' : 'ret', mode: 'nhanh' });
+  return t;
+}
+async function openReturnTab(invId) {
+  try {
+    const inv = ok(await sb.from('bh_invoices').select('*').eq('id', invId).single());
+    if (inv.status !== 'done') return toast('Hóa đơn đã hủy, không trả hàng được', true);
+    const its = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', invId).order('id'));
+    const lines = its.filter(i => +i.qty - +(i.returned_qty || 0) > 0).map(i => ({ item_id: i.id, product_id: i.product_id, code: i.code, name: i.name, unit: i.unit, max: +i.qty - +(i.returned_qty || 0), sold: +i.qty, qty: 0, price: +i.price - +(i.discount || 0), gift: i.gift, serials: i.serials && i.serials.length ? [] : undefined, allSerials: i.serials || [] }));
+    if (!lines.length) return toast('Hóa đơn ' + inv.code + ' đã trả hết hàng', true);
+    const ex = P.tabs.findIndex(x => x.type === 'th' && x.inv && x.inv.id === inv.id);
+    if (ex >= 0) P.cur = ex; else { P.tabs.push(retTab(inv, lines)); P.cur = P.tabs.length - 1; }
+    save(); drawAll();
+  } catch (e) { fail(e); }
+}
+function openQuickReturn() { P.tabs.push(retTab(null, [])); P.cur = P.tabs.length - 1; save(); drawAll(); setTimeout(() => $('#psq') && $('#psq').focus(), 50); }
+// Chọn hóa đơn trả hàng
+function returnPicker() {
+  if (!can('tra')) return toast('Bạn chưa được cấp quyền nhận trả hàng', true);
+  const sh = openModal(`${modalHead('Chọn hóa đơn trả hàng')}<div class="row rpk"><div class="srch grow">${icon('search')}<input id="rq" placeholder="Theo mã hóa đơn, tên hoặc SĐT khách"></div>
+    <div class="pills" id="rpt">${[['0', 'Hôm nay'], ['7', '7 ngày'], ['30', '30 ngày'], ['all', 'Toàn thời gian']].map(([k, l], i) => `<button class="pill${i === 1 ? ' on' : ''}" data-d="${k}">${l}</button>`).join('')}</div></div>
+    <div id="rlist" class="mt"><div class="center"><div class="spin"></div></div></div>
+    <div class="mfoot"><span class="mute small grow">Khách không mang hóa đơn? Dùng Trả nhanh.</span><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="rquick">⚡ Trả nhanh</button></div>`, { wide: true });
+  let days = '7', tm;
+  const load = async () => {
+    const v = $('#rq', sh).value.trim().replace(/[,()%]/g, '');
+    let q = sb.from('bh_invoices').select('id,code,created_at,staff,customer_id,customer_name,total,returned').eq('status', 'done').order('created_at', { ascending: false }).limit(50);
+    if (days !== 'all') { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - +days); q = q.gte('created_at', d.toISOString()); }
+    if (v) { const cs = S.customers.filter(c => (c.phone || '').includes(v)).map(c => c.id).slice(0, 30); q = q.or(`code.ilike.%${v}%,customer_name.ilike.%${v}%${cs.length ? `,customer_id.in.(${cs.join(',')})` : ''}`); }
+    try {
+      const L = ok(await q); const box = $('#rlist', sh); if (!box) return;
+      box.innerHTML = L.length ? `<div class="tw"><table class="dt rpl"><thead><tr><th>Mã hóa đơn</th><th>Thời gian</th><th>Nhân viên</th><th>Khách hàng</th><th class="n">Tổng cộng</th><th></th></tr></thead><tbody>${L.map(r => `<tr data-id="${r.id}"><td><b>${esc(r.code)}</b>${r.returned ? ' <span class="bdg amber">Đã trả 1 phần</span>' : ''}</td><td>${dt(r.created_at)}</td><td>${esc(nameOf(r.staff))}</td><td>${esc(r.customer_name || 'Khách lẻ')}</td><td class="n">${money(r.total)}</td><td><button class="btn sm ol">Chọn</button></td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="lpempty">📭<p>${can('lichsu') ? 'Không tìm thấy hóa đơn' : 'Không tìm thấy hóa đơn (tài khoản của bạn chỉ xem được hóa đơn trong hôm nay)'}</p></div>`;
+      $$('tr[data-id]', box).forEach(tr => tr.onclick = () => { closeModal(); openReturnTab(+tr.dataset.id); });
+    } catch (e) { fail(e); }
+  };
+  $('#rq', sh).oninput = () => { clearTimeout(tm); tm = setTimeout(load, 300); };
+  $$('#rpt [data-d]', sh).forEach(b => b.onclick = () => { days = b.dataset.d; $$('#rpt .pill', sh).forEach(x => x.classList.toggle('on', x === b)); load(); });
+  $('#rquick', sh).onclick = () => { closeModal(); openQuickReturn(); };
+  load(); setTimeout(() => $('#rq', sh).focus(), 50);
+}
+// Thêm hàng khi đang ở tab trả hàng: vào "hàng trả" (trả nhanh) hoặc "hàng đổi"
+function addRet(p, n = 1, u = null) {
+  const t = T();
+  if (t.addTo === 'ret') {
+    if (t.inv) return toast('Trả theo hóa đơn: chọn số lượng trả ở danh sách hàng của hóa đơn', true);
+    if (p.track_serial) return toast(`"${p.name}" có Serial/IMEI: hãy trả theo hóa đơn để chọn đúng mã`, true);
+    const e = t.ret.find(x => x.product_id === p.id); if (e) e.qty = +(e.qty + n).toFixed(3); else t.ret.push({ product_id: p.id, code: p.code, name: p.name, unit: p.unit, qty: n, price: +p.price, max: null });
+  } else {
+    if (!can('ban')) return toast('Bạn chưa được cấp quyền bán hàng để đổi hàng', true);
+    if (p.track_serial) return toast(`"${p.name}" có Serial/IMEI: hãy bán ở hóa đơn thường`, true);
+    const price = u ? u.price : priceFor(p, t), e = t.items.find(x => x.product_id === p.id && (x.unit_id || null) === (u ? u.id : null));
+    if (e) e.qty = +(e.qty + n).toFixed(3); else t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: u ? u.unit : p.unit, unit_id: u ? u.id : null, rate: u ? +u.rate : 1, price, discount: 0, qty: n });
+  }
+  save(); drawCart(); drawRight(); drawTabs();
+}
+const retCalc = t => {
+  const goods = t.ret.reduce((s, x) => s + Math.round(x.price * x.qty), 0);
+  const ratio = t.inv && t.inv.subtotal ? Math.min(1, (t.inv.total - t.inv.ship_fee - t.inv.surcharge) / t.inv.subtotal) : 1;
+  let val = Math.round(goods * ratio); if (t.inv) val = Math.min(val, t.inv.total - t.inv.returned);
+  const fee = Math.min(Math.max(0, +t.fee || 0), val), need = val - fee;
+  const x = t.items.reduce((s, i) => s + Math.round(i.price * i.qty), 0), xchg = t.items.some(i => i.qty > 0), net = x - need;
+  return { goods, disc: goods - val, val, fee, need, x, xchg, net, cnt: t.ret.reduce((s, r) => s + (+r.qty || 0), 0) };
+};
+function drawReturnCart(t) {
+  const el = $('#cart'), lines = (L, kind) => L.map((x, k) => {
+    const p = S.products.find(y => y.id === x.product_id) || {};
+    return `<div class="cl rl" data-kind="${kind}" data-k="${k}"><span class="ci mute">${k + 1}</span>
+      <div class="cn"><span class="mute small">${esc(x.code || '')}</span> <b>${esc(x.name)}</b>${x.unit ? ` <span class="mute">(${esc(x.unit)})</span>` : ''}${kind === 'ret' && x.max != null ? ` <span class="cstk">Đã mua ${qtyF(x.sold)}${x.sold !== x.max ? ' · còn trả ' + qtyF(x.max) : ''}</span>` : ''}${x.gift ? ' <span class="bdg green">Tặng</span>' : ''}${kind === 'doi' && p.track_stock ? ` <span class="cstk">Tồn: ${qtyF(p.stock)}</span>` : ''}
+        ${x.serials ? `<div class="sers"><button class="lnk rsr">${x.serials.length ? 'Serial: ' + esc(x.serials.join(', ')) : '+ Chọn Serial/IMEI trả'}</button></div>` : ''}</div>
+      <div class="cq">${x.serials ? `<input class="qi" value="${qtyF(x.qty)}" readonly>` : `<button class="qb" data-d="-1">−</button><input class="qi qs" value="${qtyF(x.qty)}" inputmode="decimal"${x.max != null ? ` data-max="${x.max}"` : ''}><button class="qb" data-d="1">+</button>`}</div>
+      <div class="cp">${kind === 'ret' && !t.inv ? `<input class="sm money rp" value="${money(x.price)}">` : money(x.price)}</div>
+      <div class="ct"><b>${money(Math.round(x.price * x.qty))}</b></div>${kind === 'ret' && t.inv ? '<span></span>' : '<button class="cx" aria-label="Xóa">×</button>'}<span></span></div>`;
+  }).join('');
+  const c = retCalc(t);
+  el.innerHTML = `<div class="rhead"><div><b>${t.inv ? 'Trả hàng / ' + esc(t.inv.code) : '⚡ Trả nhanh'}</b>${t.inv ? ` <span class="mute small">${esc(t.inv.customer_name || 'Khách lẻ')} · ${dt(t.inv.created_at)}</span>` : ''}</div>
+      ${t.inv ? '<button class="lnk" id="rall">Trả tất cả</button>' : ''}</div>
+    <div class="rsec"><h3>Hàng trả <span class="mute small">(${qtyF(c.cnt)})</span></h3>${t.ret.length ? `<div class="clh"><span>#</span><span>Hàng hóa</span><span>SL trả</span><span>Giá trả</span><span>Thành tiền</span><span></span></div>` + lines(t.ret, 'ret') : `<p class="mute small pad">Tìm hàng ở ô phía trên (F3) để thêm hàng khách trả.</p>`}</div>
+    <div class="rsec"><div class="row"><h3 class="grow">Hàng đổi <span class="mute small">(khách lấy hàng mới – không bắt buộc)</span></h3>
+      ${t.inv ? '' : `<div class="pills"><button class="pill${t.addTo === 'ret' ? ' on' : ''}" data-to="ret">Ô tìm thêm vào: Hàng trả</button><button class="pill${t.addTo === 'doi' ? ' on' : ''}" data-to="doi">Hàng đổi</button></div>`}</div>
+      ${t.items.length ? lines(t.items, 'doi') : `<p class="mute small pad">${t.inv ? 'Tìm hàng ở ô phía trên để thêm hàng đổi.' : 'Chọn "Hàng đổi" rồi tìm hàng ở ô phía trên.'}</p>`}</div>`;
+  moneyInputs(el); qtyArrows(el, { min: 0 });
+  const redraw = () => { save(); drawCart(); drawRight(); drawTabs(); };
+  $$('.rl', el).forEach(row => {
+    const L = row.dataset.kind === 'ret' ? t.ret : t.items, x = L[+row.dataset.k], mx = x.max != null ? x.max : Infinity;
+    $$('.qb', row).forEach(b => b.onclick = () => { x.qty = Math.min(mx, Math.max(0, +(x.qty + +b.dataset.d).toFixed(3))); redraw(); });
+    const qi = $('.qi', row); if (!qi.readOnly) { qi.onfocus = () => setTimeout(() => qi.select(), 0); qi.onchange = () => { x.qty = Math.min(mx, Math.max(0, parseQty(qi.value) || 0)); redraw(); }; }
+    const rp = $('.rp', row); if (rp) rp.onchange = () => { x.price = parseMoney(rp.value); redraw(); };
+    const cx = $('.cx', row); if (cx) cx.onclick = () => { L.splice(+row.dataset.k, 1); redraw(); };
+    const sr = $('.rsr', row); if (sr) sr.onclick = () => pickRetSerials(t, x, redraw);
+  });
+  const ra = $('#rall', el); if (ra) ra.onclick = () => { t.ret.forEach(x => { if (!x.serials) x.qty = x.max; }); redraw(); if (t.ret.some(x => x.serials)) toast('Hàng có Serial/IMEI: bấm "Chọn Serial" để chọn mã trả', true); };
+  $$('[data-to]', el).forEach(b => b.onclick = () => { t.addTo = b.dataset.to; save(); drawCart(); $('#psq').focus(); });
+}
+async function pickRetSerials(t, x, redraw) {
+  let sold = []; try { sold = ok(await sb.from('bh_serials').select('serial').eq('invoice_code', t.inv.code).eq('product_id', x.product_id).eq('status', 'da_ban')).map(s => s.serial); } catch (e) { return fail(e); }
+  const L = (x.allSerials || []).filter(s => sold.includes(s)), sel = new Set(x.serials || []);
+  const sh = openModal(`${modalHead('Chọn Serial/IMEI trả', esc(x.name))}<div class="serl">${L.length ? L.map(s => `<label class="chk"><input type="checkbox" value="${esc(s)}"${sel.has(s) ? ' checked' : ''}> ${esc(s)}</label>`).join('') : '<p class="mute">Không còn Serial nào để trả.</p>'}</div><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="rsok">Xong</button></div>`);
+  $('#rsok', sh).onclick = () => { x.serials = $$('.serl input:checked', sh).map(i => i.value); x.qty = x.serials.length; closeModal(); redraw(); };
+}
+function drawReturnRight(t) {
+  const el = $('#posr'), c = retCalc(t), cu = t.customer ? S.customers.find(x => x.id === t.customer) : null;
+  const pay = c.xchg && c.net > 0, showRef = !c.xchg && cu;
+  el.innerHTML = `<div class="prhead"><div><b>${esc(S.me.name)}</b><div class="mute small">${new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}</div></div><button class="x pclose" id="prclose" aria-label="Đóng">×</button></div>
+    ${t.inv ? `<div class="pcust"><div class="custsel"><div><b>${esc(t.inv.customer_name || 'Khách lẻ')}</b><div class="mute small">${cu ? esc(cu.phone || cu.code) + (cu.debt ? ` · Nợ: <span class="red">${money(cu.debt)}</span>` : '') : ''}</div></div></div></div>` : custHtml(t)}
+    <div class="paybox rbox">
+      ${t.inv ? `<div class="sumrow"><span>Tổng giá gốc hàng mua</span><b>${money(t.inv.total)}</b></div>` : ''}
+      <div class="sumrow"><span>Tổng tiền hàng trả <span class="bdg">${qtyF(c.cnt)}</span></span><b>${money(c.goods)}</b></div>
+      ${c.disc > 0 ? `<div class="sumrow"><span>Giảm giá (theo hóa đơn)</span><b>−${money(c.disc)}</b></div>` : ''}
+      <div class="sumrow"><span>Phí trả hàng</span><input class="money sm" id="rfee" value="${money(t.fee || 0)}"></div>
+      <div class="sumrow big"><span>Cần trả khách</span><b>${money(c.need)}</b></div>
+      ${c.xchg ? `<div class="sumrow"><span>Tổng tiền hàng đổi <span class="mute small">(chưa gồm khuyến mại)</span></span><b>${money(c.x)}</b></div>` : ''}
+      <div class="netbox ${pay ? 'pay' : 'refund'}"><span>${c.xchg ? (pay ? 'Khách cần trả thêm' : c.net === 0 ? 'Không chênh lệch' : 'Cần trả lại khách') : 'Tiền trả khách'}</span><b>${money(Math.abs(c.xchg ? c.net : (t.refund == null ? c.need : t.refund)))}</b></div>
+      ${showRef ? `<div class="sumrow"><span>Tiền trả khách</span><input class="money sm" id="rref" value="${money(t.refund == null ? c.need : t.refund)}"></div>${t.refund != null && t.refund < c.need ? `<p class="mute small">Còn ${money(c.need - t.refund)} trừ vào công nợ của khách.</p>` : ''}` : ''}
+      <div class="chips" id="rmth">${Object.entries(METHODS).filter(([k]) => ['tien_mat', 'chuyen_khoan', 'the', 'vi'].includes(k)).map(([k, l]) => `<button class="chip${t.method === k ? ' on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>
+      <input id="rnote" class="wide" placeholder="Ghi chú trả hàng" value="${esc(t.rnote || '')}">
+    </div>
+    <label class="chk small"><input type="checkbox" id="pprint"${P.print ? ' checked' : ''}> In phiếu trả hàng</label>
+    <button class="btn pri xl" id="ppay"${c.cnt > 0 ? '' : ' disabled'}>${c.xchg ? (pay ? 'ĐỔI HÀNG – THU THÊM ' + money(c.net) : 'ĐỔI HÀNG') : 'TRẢ HÀNG'} <small>F9</small></button>`;
+  moneyInputs(el);
+  if (!t.inv) bindCust(el, t, () => drawRight());
+  $('#rfee', el).onchange = e => { t.fee = parseMoney(e.target.value); t.refund = null; save(); drawRight(); };
+  const rr = $('#rref', el); if (rr) rr.onchange = e => { t.refund = e.target.value.trim() === '' ? null : Math.min(parseMoney(e.target.value), retCalc(t).need); save(); drawRight(); };
+  $$('#rmth [data-m]', el).forEach(b => b.onclick = () => { t.method = b.dataset.m; save(); drawRight(); });
+  $('#rnote', el).onchange = e => { t.rnote = e.target.value; save(); };
+  $('#pprint', el).onchange = e => { P.print = e.target.checked; save(); };
+  $('#ppay', el).onclick = () => submitReturn();
+  const pc = $('#prclose', el); if (pc) pc.onclick = () => $('#pos').classList.remove('showpay');
+  $('#posbar').innerHTML = `<button class="btn pri xl" id="pbar"${c.cnt > 0 ? '' : ' disabled'}><span>Trả ${qtyF(c.cnt)} món</span><b>${money(c.xchg ? c.net : c.need)} đ</b><span>Trả hàng ›</span></button>`;
+  $('#pbar').onclick = () => $('#pos').classList.add('showpay');
+}
+let returning = false;
+async function submitReturn() {
+  const t = T(); if (returning || t.type !== 'th') return;
+  const c = retCalc(t);
+  const ret = t.ret.filter(x => x.qty > 0);
+  if (!ret.length) return toast('Chọn số lượng hàng trả', true);
+  if (ret.some(x => x.serials && x.serials.length !== x.qty)) return toast('Chọn đủ Serial/IMEI cho hàng trả', true);
+  const sale = t.items.filter(i => i.qty > 0).map(i => ({ product_id: i.product_id, qty: i.qty, price: i.price, unit_id: i.unit_id || null }));
+  const btn = $('#ppay'); returning = true; busy(btn, true);
+  try {
+    let r, code;
+    const base = { method: t.method || 'tien_mat', note: t.rnote || '', fee: c.fee };
+    if (t.inv) {
+      const items = ret.map(x => ({ item_id: x.item_id, qty: x.qty, serials: x.serials }));
+      if (sale.length) { r = await rpc('bh_exchange', { p: { ret: { invoice_id: t.inv.id, items, ...base }, sale: { items: sale } } }); code = r.return.code; }
+      else { r = await rpc('bh_return', { p: { invoice_id: t.inv.id, items, refund: t.refund, ...base } }); code = r.code; }
+    } else {
+      r = await rpc('bh_quick_return', { p: { customer_id: t.customer || null, items: ret.map(x => ({ product_id: x.product_id, qty: x.qty, price: x.price })), refund: sale.length ? null : t.refund, ...base, ...(sale.length ? { sale: { items: sale } } : {}) } });
+      code = sale.length ? r.return.code : r.code;
+    }
+    toast(sale.length ? `Đã đổi hàng: phiếu trả ${code}, hóa đơn mới ${r.sale.code} – ${r.net >= 0 ? 'khách trả thêm ' + money(r.net) : 'trả lại khách ' + money(-r.net)}` : `Đã trả hàng ${code} – trả khách ${money(r.refund)}`, 7000);
+    if (P.print) { try { const rr = ok(await sb.from('bh_returns').select('*').eq('code', code).single()); const pm = await import('./print.js'); pm.printReturn(rr); } catch (e) { /* bỏ qua in */ } }
+    const i = P.tabs.indexOf(t); P.tabs.splice(i, 1);
+    if (!P.tabs.some(x => x.type !== 'th')) P.tabs.push(newTab('hd', nextName('hd')));
+    P.cur = Math.min(i, P.tabs.length - 1); save();
+    loadProducts().then(() => drawAll()); loadCustomers();
+    drawAll();
+  } catch (e) { fail(e); }
+  returning = false; const b2 = $('#ppay'); if (b2) busy(b2, false);
+}
+// In lại hóa đơn vừa bán gần nhất
+async function reprintLast() {
+  try {
+    const inv = ok(await sb.from('bh_invoices').select('*').eq('staff', S.me.username).eq('status', 'done').order('created_at', { ascending: false }).limit(1).maybeSingle());
+    if (!inv) return toast('Chưa có hóa đơn nào để in lại', true);
+    const its = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', inv.id).order('id'));
+    const cu = S.customers.find(x => x.id === inv.customer_id); inv.customer_phone = cu ? cu.phone : '';
+    await withOldDebt(inv, 'kh');
+    printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 }); toast('Đang in lại ' + inv.code);
+  } catch (e) { fail(e); }
 }
