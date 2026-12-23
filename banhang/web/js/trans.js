@@ -402,42 +402,82 @@ export async function pageDeliveryBoard(m) {
 
 // ======================= NHẬP HÀNG =======================
 const NH = {};
+const PST = { draft: ['Phiếu tạm', 'amber'], done: ['Đã nhập hàng', 'green'], cancelled: ['Đã hủy', 'red'] };
+const pBadge = s => badge(...(PST[s] || PST.done));
+const draftRowP = d => ({ id: 'd' + d.id, draft: d, code: d.code, created_at: d.updated_at, staff: d.staff, branch_id: d.branch_id, supplier_id: (d.data || {}).sup || null, supplier_name: (d.summary || {}).supplier_name || '', subtotal: (d.summary || {}).total || 0, discount: 0, total: (d.summary || {}).total || 0, paid: 0, status: 'draft', note: (d.data || {}).note || '' });
 export async function pagePurchases(m, qs) {
   if (!can('nhap')) return noPerm(m);
-  if (qs.get('new')) return purchaseEditor(m);
+  if (qs.get('new') || qs.get('draft')) return purchaseEditor(m, qs.get('draft'));
   await ensure('s');
   listPage(m, { branch: true,
-    title: 'Nhập hàng', state: NH, placeholder: 'Theo mã phiếu nhập, nhà cung cấp',
-    filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Đã nhập hàng'], ['cancelled', 'Đã hủy']] }, { k: 'staff', t: 'Người nhập', type: 'select', def: '', server: false, options: staffOpts() }],
-    actions: `<a class="btn ol" href="#/nhaphang?new=1">+ Nhập hàng</a><button class="btn ol" id="nx">${icon('download')} Xuất file</button>`,
-    load: async st => ok(await sb.from('bh_purchases').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(3000)),
-    keys: r => [r.code, r.supplier_name, r.note], filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (!st.staff || r.staff === st.staff)),
-    cols: () => [{ t: 'Mã nhập hàng', r: r => `<b>${esc(r.code)}</b>` }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Nhà cung cấp', r: r => esc(r.supplier_name) }, { t: 'Cần trả NCC', n: 1, r: r => money(r.total) }, { t: 'Đã trả NCC', n: 1, r: r => money(r.paid) }, { t: 'Trạng thái', r: r => r.status === 'done' ? badge('Đã nhập hàng', 'green') : badge('Đã hủy', 'red') }],
-    foot: l => { const d = l.filter(r => r.status === 'done'); return ['', '', '', money(sumBy(d, r => r.total)), money(sumBy(d, r => r.paid)), '']; },
+    title: 'Nhập hàng', state: NH, placeholder: 'Theo mã phiếu nhập, nhà cung cấp, ghi chú',
+    filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['draft', 'done'], server: false, options: [['draft', 'Phiếu tạm'], ['done', 'Đã nhập hàng'], ['cancelled', 'Đã hủy']] },
+      { k: 'sup', t: 'Nhà cung cấp', type: 'select', def: '', server: false, options: [['', 'Tất cả'], ...S.suppliers.map(x => [String(x.id), x.name])] },
+      { k: 'owe', t: 'Công nợ', type: 'pills', def: '', server: false, options: [['', 'Tất cả'], ['1', 'Còn nợ NCC'], ['0', 'Đã trả đủ']] },
+      { k: 'staff', t: 'Người nhập', type: 'select', def: '', server: false, options: staffOpts() }],
+    actions: `<a class="btn pri" href="#/nhaphang?new=1">+ Nhập hàng</a><button class="btn ol" id="nx">${icon('download')} Xuất file</button>`,
+    load: async st => {
+      const [a, d] = await Promise.all([sb.from('bh_purchases').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(3000).then(ok), sb.from('bh_drafts').select('*').eq('kind', 'nhap').order('updated_at', { ascending: false }).limit(300).then(ok)]);
+      return [...d.map(draftRowP), ...a];
+    },
+    keys: r => [r.code, r.supplier_name, r.note],
+    filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (!st.staff || r.staff === st.staff) && (!st.sup || String(r.supplier_id) === st.sup) && (st.owe === '' || st.owe == null || r.status === 'draft' || (st.owe === '1') === (r.total > r.paid))),
+    cols: () => [{ t: 'Mã nhập hàng', r: r => `<b>${esc(r.code)}</b>` }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Nhà cung cấp', r: r => esc(r.supplier_name) }, { t: 'Cần trả NCC', n: 1, r: r => money(r.total) }, { t: 'Đã trả NCC', n: 1, r: r => r.status === 'draft' ? '' : money(r.paid) }, { t: 'Còn nợ', n: 1, r: r => r.status === 'done' && r.total > r.paid ? `<span class="red">${money(r.total - r.paid)}</span>` : '' }, { t: 'Người nhập', hide: 1, r: r => esc(nameOf(r.staff)) }, { t: 'Ghi chú', hide: 1, r: r => esc(r.note || '') }, { t: 'Trạng thái', r: r => pBadge(r.status) }],
+    foot: l => { const d = l.filter(r => r.status === 'done'); return ['', '', '', money(sumBy(d, r => r.total)), money(sumBy(d, r => r.paid)), money(sumBy(d, r => r.total - r.paid)), '', '', '']; },
     empty: 'Chưa có phiếu nhập hàng',
-    detail: (r, box, reload) => purchaseDetail(r, box, reload),
-    bind: (root, api) => { $('#nx', root).onclick = () => exportXlsx('nhap-hang', api.rows().map(r => ({ 'Mã nhập hàng': r.code, 'Thời gian': dt(r.created_at), 'Nhà cung cấp': r.supplier_name, 'Tổng tiền hàng': r.subtotal, 'Giảm giá': r.discount, 'Cần trả NCC': r.total, 'Đã trả NCC': r.paid, 'Người nhập': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Đã nhập' : 'Đã hủy' }))); }
+    detail: (r, box, reload) => r.status === 'draft' ? purchaseDraftDetail(r, box, reload) : purchaseDetail(r, box, reload),
+    bind: (root, api) => { $('#nx', root).onclick = () => exportXlsx('nhap-hang', api.list().map(r => ({ 'Mã nhập hàng': r.code, 'Thời gian': dt(r.created_at), 'Nhà cung cấp': r.supplier_name, 'Tổng tiền hàng': r.subtotal, 'Giảm giá': r.discount, 'Cần trả NCC': r.total, 'Đã trả NCC': r.paid, 'Còn nợ': r.status === 'done' ? r.total - r.paid : 0, 'Người nhập': nameOf(r.staff), 'Ghi chú': r.note || '', 'Trạng thái': PST[r.status][0] }))); }
   });
+}
+// Phiếu tạm: xem hàng, Mở phiếu để nhập tiếp, Xóa
+async function purchaseDraftDetail(r, box, after) {
+  await ensure('p');
+  const d = r.draft, items = (d.data.items || []).map(i => ({ ...i, p: S.products.find(x => x.id === i.product_id) || { name: '(hàng đã xóa)', code: '' } }));
+  box.innerHTML = `<div class="dtitle">${esc(r.code)} ${pBadge('draft')}</div>${kvGrid([['Mã nhập hàng', esc(r.code)], ['Cập nhật', dt(d.updated_at)], ['Nhà cung cấp', esc(r.supplier_name || '—')], ['Người tạo', esc(nameOf(d.staff))], ['Ghi chú', esc(r.note || '—')]])}
+    ${table(items, [{ t: 'Mã hàng', r: i => esc(i.p.code) }, { t: 'Tên hàng', r: i => esc(i.p.name) + (i.note ? `<div class="mute small">${esc(i.note)}</div>` : '') }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) }, { t: 'Đơn giá', n: 1, r: i => money(i.cost) }, { t: 'Giảm giá', n: 1, r: i => i.disc ? money(i.disc) : '' }, { t: 'Thành tiền', n: 1, r: i => money(Math.max(0, i.cost - (i.disc || 0)) * i.qty) }]).html}
+    <div class="totals"><div class="big"><span>Cần trả NCC</span><b>${money(r.total)}</b></div></div>
+    <div class="dact"><button class="btn pri" id="dop">✎ Mở phiếu</button><button class="btn danger ghost" id="ddel">Xóa phiếu tạm</button></div>`;
+  $('#dop', box).onclick = () => { closeIfModal(box); location.hash = '#/nhaphang?draft=' + d.id; };
+  $('#ddel', box).onclick = async () => { if (!await confirmBox(`Xóa phiếu tạm <b>${esc(r.code)}</b>?`, 'Xóa')) return; try { await rpc('bh_draft_delete', { p_id: d.id }); toast('Đã xóa phiếu tạm'); after && after(); } catch (e) { fail(e); } };
 }
 export async function purchaseDetail(r, box, after) {
   if (!box) box = modalBox('Phiếu nhập hàng');
   const items = ok(await sb.from('bh_purchase_items').select('*').eq('purchase_id', r.id).order('id'));
+  const owe = r.total - r.paid;
   await detailTabs(box, {
-    title: `${esc(r.code)} ${r.status === 'done' ? badge('Đã nhập hàng', 'green') : badge('Đã hủy', 'red')}`,
+    title: `${esc(r.code)} ${pBadge(r.status)}`,
     tabs: [['info', 'Thông tin', el => {
       el.innerHTML = kvGrid([['Mã nhập hàng', esc(r.code)], ['Thời gian', dt(r.created_at)], ['Nhà cung cấp', esc(r.supplier_name)], ['Người nhập', esc(nameOf(r.staff))], ['Ghi chú', esc(r.note || '—')]])
-        + table(items, [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', k: 'name' }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) }, { t: 'Đơn giá', n: 1, r: i => money(i.cost) }, { t: 'Thành tiền', n: 1, r: i => money(i.cost * i.qty) }]).html
-        + `<div class="totals"><div><span>Tổng tiền hàng</span><b>${money(r.subtotal)}</b></div><div><span>Giảm giá</span><b>${money(r.discount)}</b></div><div class="big"><span>Cần trả NCC</span><b>${money(r.total)}</b></div><div><span>Đã trả NCC</span><b>${money(r.paid)}</b></div></div>`;
+        + table(items, [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) + (i.note ? `<div class="mute small">${esc(i.note)}</div>` : '') }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) }, { t: 'Đơn giá', n: 1, r: i => money(i.price ?? i.cost) }, { t: 'Giảm giá', n: 1, r: i => i.discount ? money(i.discount) : '' }, { t: 'Giá nhập', n: 1, r: i => money(i.cost) }, { t: 'Thành tiền', n: 1, r: i => money(i.cost * i.qty) }]).html
+        + `<div class="totals"><div><span>Tổng số lượng</span><b>${qtyF(sumBy(items, i => +i.qty))}</b></div><div><span>Tổng tiền hàng</span><b>${money(r.subtotal)}</b></div><div><span>Giảm giá</span><b>${money(r.discount)}</b></div><div class="big"><span>Cần trả NCC</span><b>${money(r.total)}</b></div><div><span>Đã trả NCC</span><b>${money(r.paid)}</b></div>${r.status === 'done' && owe > 0 ? `<div><span>Còn nợ</span><b class="red">${money(owe)}</b></div>` : ''}</div>`;
+    }], ['pay', 'Lịch sử thanh toán', async el => {
+      const l = ok(await sb.from('bh_cash').select('*').eq('ref', r.code).order('created_at'));
+      el.innerHTML = table(l, [{ t: 'Mã phiếu', r: c => `<b>${esc(c.code)}</b>` }, { t: 'Thời gian', r: c => dt(c.created_at) }, { t: 'Người tạo', r: c => esc(nameOf(c.staff)) }, { t: 'Phương thức', r: c => esc(methodName(c.method)) }, { t: 'Trạng thái', r: c => stBadge(c.status === 'cancelled' ? 'cancelled' : 'done') }, { t: 'Tiền chi', n: 1, r: c => money(c.amount) }], { empty: 'Chưa trả tiền cho phiếu này' }).html;
     }]],
-    actions: `<button class="btn" data-a="pr">${icon('print')} In</button><button class="btn" data-a="prw">${icon('download')} File Word</button>` + (r.status === 'done' ? `<button class="btn danger ghost" data-a="huy">Hủy</button><button class="btn" data-a="thn">Trả hàng nhập</button>` : ''),
+    actions: `<button class="btn" data-a="pr">${icon('print')} In</button><button class="btn" data-a="prw">${icon('download')} File Word</button><button class="btn" data-a="xf">${icon('download')} Xuất file</button><button class="btn" data-a="cp">Sao chép</button>` + (r.status === 'done' ? `${owe > 0 ? `<button class="btn pri" data-a="pay">Thanh toán</button>` : ''}<button class="btn" data-a="thn">Trả hàng nhập</button><button class="btn danger ghost" data-a="huy">Hủy</button>` : ''),
     bind: el => {
       $('.dact [data-a=pr]', el).onclick = async () => printPurchase(await withOldDebt({ ...r }, 'ncc'), items);
       const pw = $('.dact [data-a=prw]', el); if (pw) pw.onclick = async () => { try { await printPurchase(await withOldDebt({ ...r }, 'ncc'), items, { docx: true, fileName: 'Phieu-nhap-' + r.code }); } catch (e) { fail(e); } };
+      $('.dact [data-a=xf]', el).onclick = () => exportXlsx('phieu-nhap-' + r.code, items.map(i => ({ 'Mã hàng': i.code, 'Tên hàng': i.name, 'Đơn vị': i.unit || '', 'Số lượng': +i.qty, 'Đơn giá': i.price ?? i.cost, 'Giảm giá': i.discount || 0, 'Giá nhập': i.cost, 'Thành tiền': i.cost * i.qty, 'Ghi chú': i.note || '' })));
+      $('.dact [data-a=cp]', el).onclick = () => { closeIfModal(el); PRE.copy = { sup: r.supplier_id, note: '', items: items.filter(i => i.product_id).map(i => ({ product_id: i.product_id, qty: +i.qty, cost: i.price ?? i.cost, disc: i.discount || 0, note: i.note || '' })) }; location.hash = '#/nhaphang?new=1'; };
       if (r.status !== 'done') return;
+      const pb = $('.dact [data-a=pay]', el); if (pb) pb.onclick = () => purchasePay(r, () => { closeIfModal(el); after && after(); });
       $('.dact [data-a=huy]', el).onclick = async () => { if (!await confirmBox(`Hủy phiếu <b>${esc(r.code)}</b>? Tồn kho bị trừ lại, phiếu chi và công nợ của phiếu bị hủy.`, 'Hủy phiếu')) return; try { await rpc('bh_cancel_purchase', { p_id: r.id }); toast('Đã hủy ' + r.code); loadProducts(); loadSuppliers(); closeIfModal(el); after && after(); } catch (e) { fail(e); } };
       $('.dact [data-a=thn]', el).onclick = () => { closeIfModal(el); PRE.thn = { sup: r.supplier_id, items: items }; location.hash = '#/trahangnhap?new=1'; };
     }
   });
+}
+// Trả thêm tiền cho phiếu nhập còn nợ (tạo phiếu chi, trừ công nợ NCC)
+function purchasePay(r, after) {
+  const owe = r.total - r.paid;
+  const sh = openModal(`${modalHead('Thanh toán phiếu nhập', esc(r.code) + ' · ' + esc(r.supplier_name))}
+    <div class="sumrow"><span>Cần trả NCC</span><b>${money(r.total)}</b></div><div class="sumrow"><span>Đã trả</span><b>${money(r.paid)}</b></div><div class="sumrow big"><span>Còn nợ</span><b class="red">${money(owe)}</b></div>
+    <label class="f"><span>Tiền trả</span><input class="money" id="ppa" value="${money(owe)}" inputmode="numeric"></label>
+    <label class="f"><span>Phương thức</span><select id="ppm">${Object.entries(METHODS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
+    <label class="f"><span>Ghi chú</span><input id="ppn"></label><p class="err" id="pperr"></p>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="ppok">Tạo phiếu chi</button></div>`);
+  moneyInputs(sh);
+  $('#ppok', sh).onclick = async e => { busy(e.target, true); try { const x = await rpc('bh_purchase_pay', { p: { id: r.id, amount: parseMoney($('#ppa', sh).value), method: $('#ppm', sh).value, note: $('#ppn', sh).value } }); closeModal(); toast('Đã tạo phiếu chi ' + x.code); loadSuppliers(); after(); } catch (er) { $('#pperr', sh).textContent = er.message; busy(e.target, false); } };
 }
 const PRE = {};
 function supplierBox(D, redraw) {
@@ -453,31 +493,52 @@ function quickSupplier(name, cb) {
   const sh = openModal(`${modalHead('Thêm nhà cung cấp')}<label class="f"><span>Tên nhà cung cấp</span><input id="sn" value="${esc(name)}"></label><label class="f"><span>Điện thoại</span><input id="sp" inputmode="tel"></label><p class="err" id="serr"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="sok">Lưu</button></div>`);
   $('#sok', sh).onclick = async () => { const n = $('#sn', sh).value.trim(); if (!n) return; try { const r = ok(await sb.from('bh_suppliers').insert({ name: n, phone: $('#sp', sh).value.trim() }).select().single()); S.suppliers.push(r); closeModal(); cb(r); } catch (e) { $('#serr', sh).textContent = e.message; } };
 }
-async function purchaseEditor(m) {
-  await ensure('s');
-  const tot = D => { const sub = D.items.reduce((s, i) => s + Math.round(i.cost * i.qty), 0); const d = Math.min(D.discount || 0, sub); const t = sub - d; return { sub, d, t, paid: D.paid == null ? t : Math.min(D.paid, t) }; };
+async function purchaseEditor(m, draftId) {
+  await ensure('s', 'p');
+  const net = i => Math.max(0, (i.cost || 0) - (i.disc || 0));
+  const tot = D => { const sub = D.items.reduce((s, i) => s + Math.round(net(i) * i.qty), 0); const d = Math.min(D.discount || 0, sub); const t = sub - d; return { sub, d, t, paid: D.paid == null ? t : Math.min(D.paid, t), qty: D.items.reduce((s, i) => s + (+i.qty || 0), 0) }; };
   const init = { items: [], method: 'tien_mat' };
-  if (PO_PRE.po) { const po = PO_PRE.po; PO_PRE.po = null; init.po = po; init.sup = po.supplier_id; init.note = 'Từ ' + po.code; po.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: i.cost }); }); }
+  const fromData = dd => {
+    init.sup = dd.sup || null; init.discount = dd.discount || 0; init.paid = dd.paid == null ? null : dd.paid; init.method = dd.method || 'tien_mat'; init.note = dd.note || '';
+    if (dd.po_id) init.po = { id: dd.po_id, code: dd.po_code || '' };
+    (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty || 1, cost: i.cost == null ? p.cost : +i.cost, disc: +i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials }); });
+  };
+  if (draftId) {
+    const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', 'nhap').maybeSingle());
+    if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = '#/nhaphang'; return; }
+    init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
+  } else if (PRE.copy) { fromData(PRE.copy); PRE.copy = null; }
+  else if (PO_PRE.po) { const po = PO_PRE.po; PO_PRE.po = null; init.po = po; init.sup = po.supplier_id; init.note = 'Từ ' + po.code; po.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: i.cost, disc: 0 }); }); }
+  const dataOf = D => ({ sup: D.sup || null, discount: D.discount || 0, paid: D.paid == null ? null : D.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null, po_code: D.po ? D.po.code : null,
+    items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, cost: i.cost, disc: i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials })) });
   docEditor(m, {
-    title: init.po ? 'Nhập hàng từ ' + esc(init.po.code) : 'Nhập hàng', back: '#/nhaphang', init,
-    cols: [{ k: 'qty', t: 'Số lượng', type: 'qty' }, { k: 'cost', t: 'Đơn giá', type: 'money', def: p => p.cost }], line: it => it.cost * it.qty, extra: { lot: true, serial: 'type' },
-    side: D => { const t = tot(D); return `<div class="f"><span class="lbl">Nhà cung cấp</span>${supplierBox(D)}</div>
-      <div class="sumrow"><span>Tổng tiền hàng</span><b>${money(t.sub)}</b></div><div class="sumrow"><span>Giảm giá</span><input class="money" id="nd" value="${D.discount ? money(D.discount) : ''}" placeholder="0"></div>
+    title: init.draft ? `Nhập hàng · ${esc(init.draft.code)} ${pBadge('draft')}` : init.po ? 'Nhập hàng từ ' + esc(init.po.code) : 'Nhập hàng', back: '#/nhaphang', init,
+    cols: [{ k: 'qty', t: 'Số lượng', type: 'qty' }, { k: 'cost', t: 'Đơn giá', type: 'money', def: p => p.cost }, { k: 'disc', t: 'Giảm giá', type: 'money', def: () => 0 }],
+    line: it => net(it) * it.qty, lineSet: (it, total, q) => { it.cost = Math.round(total / q) + (it.disc || 0); }, extra: { lot: true, serial: 'type', note: true },
+    side: D => { const t = tot(D); return `<div class="sumrow"><span>Mã phiếu nhập</span><b>${D.draft ? esc(D.draft.code) : '<span class="mute">Mã phiếu tự động</span>'}</b></div>
+      <div class="sumrow"><span>Trạng thái</span><b>Phiếu tạm</b></div><div class="sumrow"><span>Người nhập</span><b>${esc(S.me.name)}</b></div>
+      <div class="f"><span class="lbl">Nhà cung cấp</span>${supplierBox(D)}</div>
+      <div class="sumrow"><span>Tổng tiền hàng <span class="cnt">${qtyF(t.qty)}</span></span><b>${money(t.sub)}</b></div><div class="sumrow"><span>Giảm giá</span><input class="money" id="nd" value="${D.discount ? money(D.discount) : ''}" placeholder="0"></div>
       <div class="sumrow big"><span>Cần trả nhà cung cấp</span><b class="pri-t">${money(t.t)}</b></div><div class="sumrow"><span>Tiền trả nhà cung cấp</span><input class="money paid" id="np" value="${money(t.paid)}"></div>
       <div class="meth">${Object.entries(METHODS).map(([k, l]) => `<button class="chip${D.method === k ? ' on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>
       ${t.t > t.paid ? `<div class="sumrow red"><span>Tính vào công nợ</span><b>${money(t.t - t.paid)}</b></div>` : ''}
       <label class="f"><span>Ghi chú</span><textarea id="nn" rows="2">${esc(D.note || '')}</textarea></label><p class="err" id="nerr"></p>
-      <button class="btn pri xl wide" id="nok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button>`; },
+      <div class="btn2"><button class="btn xl" id="nsave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri xl" id="nok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button></div>`; },
     bindSide: (el, D, redraw) => {
       bindSupplier(el, D, redraw);
       $('#nd', el).onchange = e => { D.discount = parseMoney(e.target.value); D.paid = null; redraw(); };
       $('#np', el).onchange = e => { D.paid = parseMoney(e.target.value); redraw(); };
       $('#nn', el).onchange = e => { D.note = e.target.value; };
       $$('.meth .chip', el).forEach(b => b.onclick = () => { D.method = b.dataset.m; redraw(); });
+      $('#nsave', el).onclick = async e => {
+        busy(e.target, true);
+        try { const t = tot(D), s = D.sup ? S.suppliers.find(x => x.id === D.sup) : null; const r = await rpc('bh_draft_save', { p: { id: D.draft ? D.draft.id : null, kind: 'nhap', data: dataOf(D), summary: { supplier_name: s ? s.name : '', total: t.t, qty: t.qty } } }); toast('Đã lưu tạm ' + r.code); location.hash = '#/nhaphang'; }
+        catch (er) { $('#nerr', el).textContent = er.message; busy(e.target, false); }
+      };
       $('#nok', el).onclick = async e => {
         const t = tot(D); if (t.paid < t.t && !D.sup) { $('#nerr', el).textContent = 'Chọn nhà cung cấp để ghi nợ phần chưa trả'; return; }
         busy(e.target, true);
-        try { const r = await rpc('bh_purchase', { p: { supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, cost: i.cost, lot: i.p.track_lot && i.lot && i.lot.lot_no ? i.lot : undefined, serials: i.p.track_serial ? (i.serials || []) : undefined })), discount: D.discount || 0, paid: t.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null } }); toast('Đã nhập hàng ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/nhaphang'; }
+        try { const r = await rpc('bh_purchase', { p: { draft_id: D.draft ? D.draft.id : null, supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, price: i.cost, discount: i.disc || 0, note: i.note || '', lot: i.p.track_lot && i.lot && i.lot.lot_no ? i.lot : undefined, serials: i.p.track_serial ? (i.serials || []) : undefined })), discount: D.discount || 0, paid: t.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null } }); toast('Đã nhập hàng ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/nhaphang'; }
         catch (er) { $('#nerr', el).textContent = er.message; busy(e.target, false); }
       };
     }

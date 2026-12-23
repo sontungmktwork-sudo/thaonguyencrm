@@ -708,3 +708,11 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 .rbox .chips{margin-top:8px}
 .rpk{gap:10px;align-items:center;flex-wrap:wrap}.rpl tbody tr{cursor:pointer}.rpl tbody tr:hover td{background:#f8fafc}
 .rl .cp input{width:100px;text-align:right}
+
+/* Nhập hàng / Kiểm kho kiểu KiotViet */
+.btn2{display:flex;gap:8px;margin-top:6px}.btn2>.btn{flex:1}
+.dtabs{display:flex;gap:4px;flex-wrap:wrap;margin:8px 0;border-bottom:1px solid var(--line,#e5e7eb)}
+.dtab{background:none;border:0;border-bottom:2px solid transparent;padding:6px 10px;cursor:pointer;color:inherit;font:inherit}
+.dtab.on{border-bottom-color:var(--pri,#0070f4);color:var(--pri,#0070f4);font-weight:600}
+.sumrow .cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#eef2f7;font-size:12px;text-align:center}
+.xrow .xin.lnote{width:100%;max-width:none;text-align:left}

@@ -7,7 +7,7 @@ import {
 import { addPrint, printCheck, printWriteoff } from './print.js';
 
 export const noPerm = m => { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem mục này</h2><p class="mute">Hãy nhờ chủ cửa hàng cấp quyền ở mục Nhân viên.</p></div></div>`; };
-export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', sua_ban: 'Sửa hóa đơn (hoàn kho hàng cũ)', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
+export const MOVE_KIND = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', sua_ban: 'Sửa hóa đơn (hoàn kho hàng cũ)', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', huy_kiem: 'Hủy phiếu kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
 
 // ---------- khung soạn phiếu có danh sách hàng (nhập hàng, trả hàng nhập, kiểm kho, xuất hủy) ----------
 // cfg: {title, back, cols:[{k,t,type:'qty'|'money'|'show', def:p=>v, show:it=>html}], line:it=>number, side:(D,redraw)=>html, bindSide:(el,D,redraw), allowAll, filterP}
@@ -19,6 +19,7 @@ function lineExtra(it, k, ex) {
   if (ex.serial && p.track_serial) out.push(ex.serial === 'pick'
     ? `<div class="xrow"><button type="button" class="lnk xpick" data-k="${k}">${(it.serials || []).length ? 'Serial: ' + esc(it.serials.join(', ')) : '+ Chọn Serial/IMEI'}</button></div>`
     : `<div class="xrow"><textarea class="xin sm" data-k="${k}" data-f="serials" rows="2" placeholder="Nhập Serial/IMEI, mỗi dòng một mã (số lượng = số mã)">${esc((it.serials || []).join('\n'))}</textarea></div>`);
+  if (ex.note) out.push(`<div class="xrow"><input class="xin sm lnote" data-k="${k}" data-f="note" placeholder="Ghi chú dòng hàng" value="${esc(it.note || '')}"></div>`);
   return out.join('');
 }
 // Chọn Serial/IMEI còn trong kho chi nhánh hiện tại
@@ -43,15 +44,25 @@ export async function pickSerials(p, chosen = []) {
 export async function docEditor(m, cfg) {
   await ensure('p');
   const D = cfg.init || { items: [] };
-  m.innerHTML = `<div class="page doc"><div class="phead"><h1><a href="${cfg.back}" class="back">‹</a> ${cfg.title}</h1><div class="pact"><button class="btn" id="dimp" title="Thêm nhiều dòng hàng từ file Excel">Nhập từ file</button><button class="btn ghost" id="dtpl">File mẫu</button><input type="file" id="dimpf" accept=".xlsx,.xls,.csv" hidden>${cfg.allowAll ? '<button class="btn" id="dall">Thêm tất cả hàng</button>' : ''}</div></div>
-    <div class="grid2 wide-l"><div class="card"><div class="row"><div class="srch grow">${icon('search')}<input id="dq" placeholder="Tìm hàng hóa theo mã, tên hoặc mã vạch (F3)"></div><button class="btn icon" id="dscan" title="Quét mã">${icon('scan')}</button></div><div id="ditems"></div></div>
+  m.innerHTML = `<div class="page doc"><div class="phead"><h1><a href="${cfg.back}" class="back">‹</a> ${cfg.title}</h1><div class="pact"><button class="btn" id="dimp" title="Thêm nhiều dòng hàng từ file Excel">Nhập từ file</button><button class="btn ghost" id="dtpl">File mẫu</button><input type="file" id="dimpf" accept=".xlsx,.xls,.csv" hidden>${cfg.allowGroup ? '<button class="btn" id="dgrp">Thêm nhóm hàng</button>' : ''}${cfg.allowAll ? '<button class="btn" id="dall">Thêm tất cả hàng</button>' : ''}</div></div>
+    <div class="grid2 wide-l"><div class="card"><div class="row"><div class="srch grow">${icon('search')}<input id="dq" placeholder="Tìm hàng hóa theo mã, tên hoặc mã vạch (F3)"></div><button class="btn icon" id="dscan" title="Quét mã">${icon('scan')}</button></div>${cfg.tabs ? '<div class="dtabs" id="dtabs"></div>' : ''}<div id="ditems"></div></div>
     <div class="card dside" id="dside"></div></div></div>`;
   const plist = () => S.products.filter(p => p.active && (!cfg.filterP || cfg.filterP(p)));
   const addP = p => { if (cfg.filterP && !cfg.filterP(p)) return toast('Hàng này không theo dõi tồn kho', true); const it = D.items.find(i => i.p.id === p.id); if (it) { if (cfg.cols[0].type === 'qty') it[cfg.cols[0].k]++; } else { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); }); D.items.push(n); } drawItems(); drawSide(); setTimeout(() => { const ins = $$('#ditems input'); const idx = D.items.findIndex(i => i.p.id === p.id); const el = $$('#ditems tbody tr')[idx]; if (el) { const f = $('input', el); if (f && cfg.focusFirst) f.focus(); } }, 0); };
   const qc = cfg.cols[0], mc = cfg.cols.find(c => c.type === 'money'), lineEdit = !!(cfg.line && mc && qc.type === 'qty' && !cfg.noLineEdit);
-  const drawItems = () => {
-    $('#ditems').innerHTML = D.items.length ? `<div class="tw"><table class="dt"><thead><tr><th>#</th><th>Hàng hóa</th>${cfg.cols.map(c => `<th class="n">${c.t}</th>`).join('')}${cfg.line ? '<th class="n">Thành tiền</th>' : ''}<th></th></tr></thead><tbody>
-      ${D.items.map((it, k) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div>${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
+  let tab = cfg.tabs ? cfg.tabs[0][0] : null;
+  let drawing = false;
+  const drawItems = () => { if (drawing) return; drawing = true; try { drawItems0(); } finally { drawing = false; } };
+  const drawItems0 = () => {
+    if (cfg.tabs) {
+      $('#dtabs').innerHTML = cfg.tabs.map(([k, t, f]) => `<button class="dtab${tab === k ? ' on' : ''}" data-t="${k}">${t} (${D.items.filter(f).length})</button>`).join('');
+      $$('#dtabs .dtab').forEach(b => b.onclick = () => { tab = b.dataset.t; drawItems(); });
+    }
+    const tf = cfg.tabs ? cfg.tabs.find(x => x[0] === tab)[2] : () => true;
+    const rows = D.items.map((it, k) => [it, k]).filter(([it]) => tf(it));
+    if (D.items.length && !rows.length) { $('#ditems').innerHTML = `<div class="cempty"><p class="mute">Không có hàng nào ở mục này.</p></div>`; return; }
+    $('#ditems').innerHTML = D.items.length ? `<div class="tw"><table class="dt"><thead><tr><th>#</th><th>Hàng hóa</th>${cfg.cols.map(c => `<th class="n">${c.t}</th>`).join('')}${cfg.line ? `<th class="n">${cfg.lineT || 'Thành tiền'}</th>` : ''}<th></th></tr></thead><tbody>
+      ${rows.map(([it, k]) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div>${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
         ${cfg.cols.map(c => `<td class="n">${c.type === 'show' ? c.show(it) : `<input class="sm ${c.type === 'money' ? 'money' : 'qs'}" data-k="${k}" data-c="${c.k}" value="${it[c.k] == null ? '' : c.type === 'money' ? money(it[c.k]) : qtyF(it[c.k])}" inputmode="${c.type === 'money' ? 'numeric' : 'decimal'}">`}</td>`).join('')}
         ${cfg.line ? `<td class="n">${lineEdit ? `<input class="sm money lt" data-k="${k}" value="${money(cfg.line(it))}" inputmode="numeric" title="Sửa thành tiền: đơn giá tự tính lại">` : `<b>${money(cfg.line(it))}</b>`}</td>` : ''}<td><button class="cx" data-x="${k}">×</button></td></tr>`).join('')}</tbody></table></div>`
       : `<div class="cempty"><p class="mute">Tìm hàng ở ô phía trên để thêm vào phiếu.</p></div>`;
@@ -59,7 +70,7 @@ export async function docEditor(m, cfg) {
     // Sửa thành tiền → đơn giá = thành tiền ÷ số lượng
     $$('#ditems input.lt').forEach(i => {
       i.onfocus = () => setTimeout(() => i.select(), 0);
-      i.onchange = () => { const it = D.items[+i.dataset.k], q = +it[qc.k] || 0; if (q > 0) it[mc.k] = Math.round(parseMoney(i.value) / q); drawItems(); drawSide(); };
+      i.onchange = () => { const it = D.items[+i.dataset.k], q = +it[qc.k] || 0; if (q > 0) { if (cfg.lineSet) cfg.lineSet(it, parseMoney(i.value), q); else it[mc.k] = Math.round(parseMoney(i.value) / q); } drawItems(); drawSide(); };
       i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); setTimeout(() => $('#dq') && $('#dq').focus(), 0); } };
     });
     $$('#ditems input[data-c]').forEach(i => {
@@ -71,6 +82,7 @@ export async function docEditor(m, cfg) {
     $$('#ditems .xin').forEach(i => i.onchange = () => {
       const it = D.items[+i.dataset.k], f = i.dataset.f;
       if (f === 'serials') { it.serials = serialsOf(i.value); it[cfg.cols[0].k] = it.serials.length; setTimeout(() => { drawItems(); drawSide(); }, 0); }
+      else if (f === 'note') it.note = i.value.trim();
       else { it.lot = { ...(it.lot || {}), [f]: i.value.trim() }; }
     });
     $$('#ditems .xpick').forEach(b => b.onclick = async () => { const it = D.items[+b.dataset.k]; const r = await pickSerials(it.p, it.serials || []); if (r) { it.serials = r; it[cfg.cols[0].k] = r.length; drawItems(); drawSide(); } });
@@ -79,6 +91,13 @@ export async function docEditor(m, cfg) {
   picker($('#dq'), { list: plist, text: p => p.name, keys: p => p.code + ' ' + p.barcode, sub: p => `${esc(p.code)} · tồn ${qtyF(p.stock)}${can('gia_von') ? ' · vốn ' + money(p.cost) : ''}`, openOnFocus: false,
     onEnter: v => { const p = S.products.find(x => x.barcode === v || x.code === v.toUpperCase()); if (p) { addP(p); $('#dq').value = ''; return true; } return false; }, onPick: p => { addP(p); $('#dq').value = ''; } });
   $('#dscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = S.products.find(x => x.barcode === c || x.code === c.toUpperCase()); if (p) addP(p); else toast('Không có hàng mã ' + c, true); };
+  const dg = $('#dgrp'); if (dg) dg.onclick = async () => {
+    await loadCats();
+    const sh = openModal(`${modalHead('Thêm hàng theo nhóm')}<div class="serl">${S.cats.map(c => `<label class="chk"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <span class="mute small">(${plist().filter(p => p.category_id === c.id).length})</span></label>`).join('') || '<p class="mute">Chưa có nhóm hàng.</p>'}</div><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="gok">Thêm</button></div>`);
+    $('#gok', sh).onclick = () => { const ids = $$('.serl input:checked', sh).map(i => +i.value); let n = 0;
+      plist().filter(p => ids.includes(p.category_id)).forEach(p => { if (!D.items.find(i => i.p.id === p.id)) { const it = { p }; cfg.cols.forEach(c => { it[c.k] = c.def ? c.def(p) : null; }); D.items.push(it); n++; } });
+      closeModal(); toast('Đã thêm ' + n + ' mặt hàng'); drawItems(); drawSide(); };
+  };
   const da = $('#dall'); if (da) da.onclick = () => { plist().forEach(p => { if (!D.items.find(i => i.p.id === p.id)) { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : null; }); D.items.push(n); } }); drawItems(); drawSide(); };
   // Nhập dòng hàng từ Excel: cột "Mã hàng" (hoặc "Mã vạch"), "Số lượng", "Đơn giá" (nếu phiếu có giá)
   $('#dtpl').onclick = () => exportXlsx('mau-nhap-dong-hang', plist().slice(0, 3).map(p => ({ 'Mã hàng': p.code, 'Tên hàng (không bắt buộc)': p.name, [qc.t]: 1, ...(mc ? { [mc.t]: mc.def ? mc.def(p) : 0 } : {}) })));
@@ -452,35 +471,95 @@ function bookForm(b, after) {
 }
 
 // ======================= KIỂM KHO =======================
-const KK = {};
+const KK = {}, KPRE = {};
+const CST = { draft: ['Phiếu tạm', 'amber'], done: ['Đã cân bằng kho', 'green'], cancelled: ['Đã hủy', 'red'] };
+const cBadge = s => badge(...(CST[s] || CST.done));
+const ckSum = items => { let up = 0, down = 0, act = 0, n = 0; items.forEach(i => { if (i.actual == null) return; n++; act += +i.actual; const d = +i.diff; if (d > 0) up += d; else down += d; }); return { up, down, act, n }; };
+const iCost = i => i.cost != null ? +i.cost : ((S.products.find(p => p.id === i.product_id) || {}).cost || 0);
 export async function pageChecks(m, qs) {
   if (!can('kiemkho')) return noPerm(m);
-  if (qs.get('new')) return checkEditor(m);
+  if (qs.get('new') || qs.get('draft')) return checkEditor(m, qs.get('draft'));
+  await ensure('p');
+  const gv = can('gia_von');
   listPage(m, { branch: true,
-    title: 'Phiếu kiểm kho', state: KK, placeholder: 'Theo mã phiếu kiểm',
-    filters: [{ ...TIME_FILTER, def: 'month' }],
-    actions: `<a class="btn pri" href="#/kiemkho?new=1">+ Kiểm kho</a>`,
-    load: async st => ok(await sb.from('bh_checks').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000)),
-    keys: c => [c.code, c.note],
-    cols: () => [{ t: 'Mã kiểm kho', r: c => `<b>${esc(c.code)}</b>` }, { t: 'Thời gian', r: c => dt(c.created_at) }, { t: 'SL thực tế', n: 1, r: c => qtyF(c.items.reduce((s, i) => s + +i.actual, 0)) }, { t: 'Tổng chênh lệch', n: 1, r: c => qtyF(c.diff_qty) }, ...(can('gia_von') ? [{ t: 'Giá trị lệch', n: 1, r: c => money(c.diff_value) }] : []), { t: 'Người tạo', r: c => esc(nameOf(c.staff)) }, { t: 'Trạng thái', r: () => badge('Đã cân bằng kho', 'green') }],
+    title: 'Phiếu kiểm kho', state: KK, placeholder: 'Theo mã phiếu kiểm, ghi chú',
+    filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['draft', 'done'], server: false, options: [['draft', 'Phiếu tạm'], ['done', 'Đã cân bằng kho'], ['cancelled', 'Đã hủy']] }],
+    actions: `<a class="btn pri" href="#/kiemkho?new=1">+ Kiểm kho</a><button class="btn ol" id="kx">${icon('download')} Xuất file</button>`,
+    load: async st => {
+      const [a, d] = await Promise.all([sb.from('bh_checks').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000).then(ok), sb.from('bh_drafts').select('*').eq('kind', 'kiem').order('updated_at', { ascending: false }).limit(300).then(ok)]);
+      return [...d.map(x => ({ id: 'd' + x.id, draft: x, code: x.code, created_at: x.updated_at, staff: x.staff, branch_id: x.branch_id, note: (x.data || {}).note || '', items: [], status: 'draft', sm: x.summary || {} })),
+        ...a.map(c => ({ ...c, status: c.status || 'done', sm: ckSum(c.items) }))];
+    },
+    keys: c => [c.code, c.note], filter: (rows, st) => rows.filter(r => st.st.includes(r.status)),
+    cols: () => [{ t: 'Mã kiểm kho', r: c => `<b>${esc(c.code)}</b>` }, { t: 'Thời gian', r: c => dt(c.created_at) }, { t: 'SL thực tế', n: 1, r: c => qtyF(c.sm.act || 0) }, { t: 'Tổng chênh lệch', n: 1, r: c => c.status === 'draft' ? '' : qtyF(c.diff_qty) }, { t: 'SL lệch tăng', n: 1, r: c => c.status === 'draft' ? '' : `<span class="green">${qtyF(c.sm.up)}</span>` }, { t: 'SL lệch giảm', n: 1, r: c => c.status === 'draft' ? '' : `<span class="red">${qtyF(c.sm.down)}</span>` }, ...(gv ? [{ t: 'Giá trị lệch', n: 1, r: c => c.status === 'draft' ? '' : money(c.diff_value) }] : []), { t: 'Ghi chú', hide: 1, r: c => esc(c.note || '') }, { t: 'Người tạo', r: c => esc(nameOf(c.staff)) }, { t: 'Trạng thái', r: c => cBadge(c.status) }],
     empty: 'Chưa có phiếu kiểm kho trong thời gian này',
-    detail: (c, box) => { setTimeout(() => addPrint(box, () => printCheck(c)), 0); box.innerHTML = `<div class="dtitle">${esc(c.code)} <span class="mute">${dt(c.created_at)} · ${esc(nameOf(c.staff))}</span></div>${table(c.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'Tồn kho', n: 1, r: i => qtyF(i.before) }, { t: 'Thực tế', n: 1, r: i => qtyF(i.actual) }, { t: 'SL lệch', n: 1, r: i => `<span class="${i.diff < 0 ? 'red' : i.diff > 0 ? 'green' : ''}">${qtyF(i.diff)}</span>` }]).html}${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}`; }
+    detail: (c, box, reload) => c.status === 'draft' ? checkDraftDetail(c, box, reload) : checkDetail(c, box, reload),
+    bind: (root, api) => { $('#kx', root).onclick = () => exportXlsx('kiem-kho', api.list().map(c => ({ 'Mã kiểm kho': c.code, 'Thời gian': dt(c.created_at), 'SL thực tế': c.sm.act || 0, 'Tổng chênh lệch': c.diff_qty || 0, 'SL lệch tăng': c.sm.up || 0, 'SL lệch giảm': c.sm.down || 0, ...(gv ? { 'Giá trị lệch': c.diff_value || 0 } : {}), 'Ghi chú': c.note || '', 'Người tạo': nameOf(c.staff), 'Trạng thái': CST[c.status][0] }))); }
   });
 }
-function checkEditor(m) {
+function checkDraftDetail(c, box, after) {
+  const d = c.draft, items = (d.data.items || []).map(i => ({ ...i, p: S.products.find(x => x.id === i.product_id) || { name: '(hàng đã xóa)', code: '', stock: 0 } }));
+  box.innerHTML = `<div class="dtitle">${esc(c.code)} ${cBadge('draft')}</div>${kvGrid([['Mã kiểm kho', esc(c.code)], ['Cập nhật', dt(d.updated_at)], ['Người tạo', esc(nameOf(d.staff))], ['Đã kiểm', `${items.filter(i => i.actual != null).length}/${items.length} mặt hàng`], ['Ghi chú', esc(c.note || '—')]])}
+    ${table(items, [{ t: 'Mã hàng', r: i => esc(i.p.code) }, { t: 'Tên hàng', r: i => esc(i.p.name) }, { t: 'Tồn kho', n: 1, r: i => qtyF(i.p.stock) }, { t: 'Thực tế', n: 1, r: i => i.actual == null ? '<span class="mute">Chưa kiểm</span>' : qtyF(i.actual) }, { t: 'SL lệch', n: 1, r: i => i.actual == null ? '' : qtyF(i.actual - i.p.stock) }]).html}
+    <div class="dact"><button class="btn pri" id="dop">✎ Mở phiếu</button><button class="btn danger ghost" id="ddel">Xóa phiếu tạm</button></div>`;
+  $('#dop', box).onclick = () => { location.hash = '#/kiemkho?draft=' + d.id; };
+  $('#ddel', box).onclick = async () => { if (!await confirmBox(`Xóa phiếu tạm <b>${esc(c.code)}</b>?`, 'Xóa')) return; try { await rpc('bh_draft_delete', { p_id: d.id }); toast('Đã xóa phiếu tạm'); after && after(); } catch (e) { fail(e); } };
+}
+function checkDetail(c, box, after) {
+  const gv = can('gia_von'); let f = 'all';
+  const F = [['all', 'Tất cả', () => true], ['up', 'Lệch tăng', i => i.diff > 0], ['down', 'Lệch giảm', i => i.diff < 0], ['eq', 'Khớp', i => +i.diff === 0]];
+  const draw = () => {
+    const l = c.items.filter(F.find(x => x[0] === f)[2]);
+    box.innerHTML = `<div class="dtitle">${esc(c.code)} ${cBadge(c.status)}</div>${kvGrid([['Mã kiểm kho', esc(c.code)], ['Thời gian', dt(c.created_at)], ['Ngày cân bằng', c.status === 'done' || c.status === 'cancelled' ? dt(c.created_at) : '—'], ['Người tạo', esc(nameOf(c.staff))], ['Ghi chú', esc(c.note || '—')]])}
+      <div class="dtabs">${F.map(([k, t, fn]) => `<button class="dtab${f === k ? ' on' : ''}" data-f="${k}">${t} (${c.items.filter(fn).length})</button>`).join('')}</div>
+      ${table(l, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: 'Tồn kho', n: 1, r: i => qtyF(i.before) }, { t: 'Thực tế', n: 1, r: i => qtyF(i.actual) }, { t: 'SL lệch', n: 1, r: i => `<span class="${i.diff < 0 ? 'red' : i.diff > 0 ? 'green' : ''}">${qtyF(i.diff)}</span>` }, ...(gv ? [{ t: 'Giá trị lệch', n: 1, r: i => money(Math.round(i.diff * iCost(i))) }] : [])]).html}
+      <div class="totals"><div><span>Tổng thực tế</span><b>${qtyF(c.sm.act)}</b></div><div><span>Tổng lệch tăng</span><b class="green">${qtyF(c.sm.up)}</b></div><div><span>Tổng lệch giảm</span><b class="red">${qtyF(c.sm.down)}</b></div><div class="big"><span>Tổng chênh lệch</span><b>${qtyF(c.diff_qty)}</b></div>${gv ? `<div><span>Giá trị lệch</span><b>${money(c.diff_value)}</b></div>` : ''}</div>
+      <div class="dact"><button class="btn" id="kpr">${icon('print')} In</button><button class="btn" id="kxf">${icon('download')} Xuất file</button><button class="btn" id="kcp">Sao chép</button>${c.status === 'done' ? '<button class="btn danger ghost" id="kcx">Hủy phiếu</button>' : ''}</div>`;
+    $$('.dtab', box).forEach(b => b.onclick = () => { f = b.dataset.f; draw(); });
+    $('#kpr', box).onclick = () => printCheck(c);
+    $('#kxf', box).onclick = () => exportXlsx('kiem-kho-' + c.code, c.items.map(i => ({ 'Mã hàng': i.code, 'Tên hàng': i.name, 'ĐVT': i.unit || '', 'Tồn kho': +i.before, 'Thực tế': +i.actual, 'SL lệch': +i.diff, ...(gv ? { 'Giá trị lệch': Math.round(i.diff * iCost(i)) } : {}) })));
+    $('#kcp', box).onclick = () => { KPRE.copy = { note: '', items: c.items.map(i => ({ product_id: i.product_id, actual: +i.actual })) }; location.hash = '#/kiemkho?new=1'; };
+    const x = $('#kcx', box); if (x) x.onclick = async () => {
+      if (!await confirmBox(`Hủy phiếu <b>${esc(c.code)}</b>? Tồn kho của các mặt hàng bị lệch sẽ được trả lại như trước khi cân bằng.`, 'Hủy phiếu')) return;
+      try { await rpc('bh_cancel_check', { p_id: c.id }); toast('Đã hủy ' + c.code); await loadProducts(); after && after(); } catch (e) { fail(e); }
+    };
+  };
+  draw();
+}
+async function checkEditor(m, draftId) {
+  await ensure('p');
+  const init = { items: [] };
+  const fromData = dd => { init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, actual: i.actual == null ? null : +i.actual }); }); };
+  if (draftId) {
+    const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', 'kiem').maybeSingle());
+    if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = '#/kiemkho'; return; }
+    init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
+  } else if (KPRE.copy) { fromData(KPRE.copy); KPRE.copy = null; }
+  const gv = can('gia_von');
+  const dif = it => it.actual == null ? null : it.actual - it.p.stock;
+  const dataOf = D => ({ note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, actual: i.actual })) });
   docEditor(m, {
-    title: 'Kiểm kho', back: '#/kiemkho', allowAll: true, focusFirst: true, filterP: p => p.track_stock,
-    cols: [{ k: 'actual', t: 'Thực tế', type: 'qty', def: () => null, allowEmpty: true }, { k: 'diff', t: 'SL lệch', type: 'show', show: it => it.actual == null ? '' : `<span class="${it.actual - it.p.stock < 0 ? 'red' : 'green'}">${qtyF(it.actual - it.p.stock)}</span>` }],
-    side: D => { const done = D.items.filter(i => i.actual != null); const up = done.filter(i => i.actual > i.p.stock), down = done.filter(i => i.actual < i.p.stock);
-      return `<h2>Phiếu kiểm kho</h2>${kvGrid([['Người kiểm', esc(S.me.name)], ['Đã kiểm', `${done.length}/${D.items.length} mặt hàng`], ['Lệch tăng', `<span class="green">+${qtyF(up.reduce((s, i) => s + i.actual - i.p.stock, 0))}</span>`], ['Lệch giảm', `<span class="red">${qtyF(down.reduce((s, i) => s + i.actual - i.p.stock, 0))}</span>`]])}
-      <label class="f"><span>Ghi chú</span><textarea id="knote" rows="2">${esc(D.note || '')}</textarea></label><p class="mute small">Hàng chưa nhập số thực tế sẽ không bị thay đổi.</p><p class="err" id="kerr"></p><button class="btn pri xl wide" id="kok"${done.length ? '' : ' disabled'}>Hoàn thành</button>`; },
+    title: init.draft ? `Kiểm kho · ${esc(init.draft.code)} ${cBadge('draft')}` : 'Kiểm kho', back: '#/kiemkho', init, allowAll: true, allowGroup: true, focusFirst: true, filterP: p => p.track_stock,
+    tabs: [['all', 'Tất cả', () => true], ['khop', 'Khớp', it => it.actual != null && dif(it) === 0], ['lech', 'Lệch', it => it.actual != null && dif(it) !== 0], ['chua', 'Chưa kiểm', it => it.actual == null]],
+    cols: [{ k: 'actual', t: 'Thực tế', type: 'qty', def: () => null, allowEmpty: true }, { k: 'diff', t: 'SL lệch', type: 'show', show: it => it.actual == null ? '' : `<span class="${dif(it) < 0 ? 'red' : dif(it) > 0 ? 'green' : ''}">${qtyF(dif(it))}</span>` },
+      ...(gv ? [{ k: 'dv', t: 'Giá trị lệch', type: 'show', show: it => it.actual == null ? '' : money(Math.round(dif(it) * it.p.cost)) }] : [])],
+    side: D => { const done = D.items.filter(i => i.actual != null); const up = done.filter(i => dif(i) > 0), down = done.filter(i => dif(i) < 0); const sq = l => l.reduce((s, i) => s + dif(i), 0), sv = l => l.reduce((s, i) => s + Math.round(dif(i) * i.p.cost), 0);
+      return `<h2>Phiếu kiểm kho</h2><div class="sumrow"><span>Mã kiểm kho</span><b>${D.draft ? esc(D.draft.code) : '<span class="mute">Mã phiếu tự động</span>'}</b></div><div class="sumrow"><span>Trạng thái</span><b>Phiếu tạm</b></div>
+      ${kvGrid([['Người kiểm', esc(S.me.name)], ['Đã kiểm', `${done.length}/${D.items.length} mặt hàng`], ['Tổng SL thực tế', qtyF(done.reduce((s, i) => s + i.actual, 0))], ['Lệch tăng', `<span class="green">+${qtyF(sq(up))}</span>${gv ? ` <span class="mute small">(${money(sv(up))})</span>` : ''}`], ['Lệch giảm', `<span class="red">${qtyF(sq(down))}</span>${gv ? ` <span class="mute small">(${money(sv(down))})</span>` : ''}`], ['Tổng chênh lệch', qtyF(sq(done)) + (gv ? ` <span class="mute small">(${money(sv(done))})</span>` : '')]])}
+      <label class="f"><span>Ghi chú</span><textarea id="knote" rows="2">${esc(D.note || '')}</textarea></label><p class="mute small">Hàng chưa nhập số thực tế (mục "Chưa kiểm") sẽ không bị thay đổi tồn kho.</p><p class="err" id="kerr"></p>
+      <div class="btn2"><button class="btn xl" id="ksave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri xl" id="kok"${done.length ? '' : ' disabled'}>Hoàn thành</button></div>`; },
     bindSide: (el, D) => {
       $('#knote', el).onchange = e => { D.note = e.target.value; };
-      $('#kok', el).onclick = async e => {
-        const items = D.items.filter(i => i.actual != null).map(i => ({ product_id: i.p.id, actual: i.actual }));
-        if (!await confirmBox(`Cân bằng tồn kho cho <b>${items.length}</b> mặt hàng theo số thực tế?`, 'Hoàn thành', false)) return;
+      $('#ksave', el).onclick = async e => {
         busy(e.target, true);
-        try { const r = await rpc('bh_stock_check', { p: { items, note: D.note || '' } }); toast('Đã cân bằng kho ' + r.code); await loadProducts(); location.hash = '#/kiemkho'; } catch (er) { $('#kerr', el).textContent = er.message; busy(e.target, false); }
+        try { const done = D.items.filter(i => i.actual != null); const r = await rpc('bh_draft_save', { p: { id: D.draft ? D.draft.id : null, kind: 'kiem', data: dataOf(D), summary: { act: done.reduce((s, i) => s + i.actual, 0), n: D.items.length, checked: done.length } } }); toast('Đã lưu tạm ' + r.code); location.hash = '#/kiemkho'; }
+        catch (er) { $('#kerr', el).textContent = er.message; busy(e.target, false); }
+      };
+      $('#kok', el).onclick = async e => {
+        const items = D.items.filter(i => i.actual != null).map(i => ({ product_id: i.p.id, actual: i.actual })), miss = D.items.length - items.length;
+        if (!await confirmBox(`Cân bằng tồn kho cho <b>${items.length}</b> mặt hàng theo số thực tế?${miss ? `<br><span class="mute">${miss} mặt hàng chưa kiểm sẽ giữ nguyên tồn kho.</span>` : ''}`, 'Hoàn thành', false)) return;
+        busy(e.target, true);
+        try { const r = await rpc('bh_stock_check', { p: { items, note: D.note || '', draft_id: D.draft ? D.draft.id : null } }); toast('Đã cân bằng kho ' + r.code); await loadProducts(); location.hash = '#/kiemkho'; } catch (er) { $('#kerr', el).textContent = er.message; busy(e.target, false); }
       };
     }
   });
