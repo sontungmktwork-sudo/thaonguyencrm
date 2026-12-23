@@ -144,7 +144,7 @@ function shell() {
       <div class="umenu"><button class="avatar" id="ubtn" title="${esc(S.me.name)}">${esc((S.me.name || '?').trim().split(/\s+/).pop()[0] || '?')}</button>
         <div class="udrop" hidden><div class="uinfo"><b>${esc(S.me.name)}</b><span>${ROLES[S.me.role]} · ${esc(S.me.username)}</span></div><a href="#/caidat">${icon('gear')} Thiết lập cửa hàng</a>${isAdmin() ? `<a href="#/lichsu">${icon('clock')} Lịch sử thao tác</a>` : ''}<a href="#/dangnhap">${icon('user')} Lịch sử đăng nhập</a><a href="#/caidat" id="umine">${icon('user')} Tài khoản của tôi</a><button id="ulogout">${icon('undo')} Đăng xuất</button></div></div></div></header>
     <nav class="menu"><div class="mwrap">${menu.map(([k, l, , cols]) => cols.length ? `<div class="mi has" data-k="${k}"><button class="ml">${l}</button><div class="mdrop${cols.length > 1 ? ' mega' : ''}">${cols.map(([h, it]) => `<div class="mcol">${h ? `<div class="mch">${h}</div>` : ''}${it.map(([sk, sl]) => `<a href="#/${sk}" data-sk="${sk}">${sl}</a>`).join('')}</div>`).join('')}</div></div>` : `<div class="mi" data-k="${k}"><a class="ml" href="#/${k}">${l}</a></div>`).join('')}</div>
-      ${can('ban') ? `<a class="sell" href="#/banhang">${icon('cart')} Bán hàng</a>` : ''}</nav>
+      ${can('ban') ? `<a class="sell" href="${location.pathname}?pos=1#/banhang" target="tnbh-pos" id="sellbtn">${icon('cart')} Bán hàng</a>` : ''}</nav>
     <main id="main"></main>
     <nav class="bnav">${[['tongquan', 'Tổng quan', 'home'], ['hoadon', 'Hóa đơn', 'receipt'], can('ban') && ['banhang', 'Bán hàng', 'cart'], ['hanghoa', 'Hàng hóa', 'box']].filter(Boolean).map(([k, l, i]) => `<a href="#/${k}" data-k="${k}"${k === 'banhang' ? ' class="bsell"' : ''}>${icon(i)}<span>${l}</span></a>`).join('')}<button id="more">${icon('menu')}<span>Thêm</span></button></nav>`;
   $$('.mi.has').forEach(mi => {
@@ -197,8 +197,19 @@ async function notifications(show) {
   } catch (e) { if (show) { const nd = $('.ndrop'); if (nd) nd.innerHTML = `<div class="ndh"><b>Thông báo</b></div><p class="red small" style="padding:10px">${esc(e.message || 'Không tải được thông báo')}</p>`; } }
 }
 
+// Trang bán hàng riêng: mở bằng nút "Bán hàng" (?pos=1): không có logo/menu quản lý, mục khác mở ở tab quản lý.
+// Nhân viên chỉ có quyền bán hàng: vào thẳng màn hình bán hàng (toàn màn hình), các mục khác vẫn mở được từ menu ≡.
+const posTab = () => new URLSearchParams(location.search).get('pos') === '1';
+const salesOnly = () => S.me && !isAdmin() && !['hang', 'nhap', 'quy', 'baocao', 'cs', 'congno', 'kiemkho', 'chuyenhang', 'xuathuy', 'sanxuat', 'muadichvu', 'khuyenmai'].some(k => can(k));
 async function route() {
   if (!S.me) return;
+  if (can('ban') && (posTab() || salesOnly()) && !location.hash.replace(/^#\/?/, '')) history.replaceState(null, '', location.pathname + location.search + '#/banhang');
+  if (posTab() && can('ban')) {
+    const h0 = location.hash.replace(/^#\/?/, ''), k0 = h0.split('?')[0];
+    if (k0 && k0 !== 'banhang') { window.open(location.pathname + '#/' + h0, 'tnbh-main'); history.replaceState(null, '', location.pathname + location.search + '#/banhang'); }
+  }
+  S.solo = can('ban') && (posTab() || salesOnly()) && (location.hash.replace(/^#\/?/, '').split('?')[0] === 'banhang');
+  document.body.classList.toggle('solo', !!S.solo);
   for (let i = 0; i < 10 && document.querySelector('.modal'); i++) closeModal();   // đổi trang thì đóng cửa sổ đang mở
   const h = location.hash.replace(/^#\/?/, '') || 'tongquan';
   const [k, qs] = h.split('?');

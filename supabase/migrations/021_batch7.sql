@@ -182,3 +182,17 @@ begin
   update bh_invoices set client_ref = left(nullif(p ->> 'client_ref', ''), 64) where id = inv.id;
   return jsonb_build_object('id', inv.id, 'code', inv.code, 'total', v_tot, 'cod', v_cod, 'points', v_earn);
 end $function$;
+
+-- Giá bán gần nhất: thêm 5 lần gần nhất bán cho khách đang chọn
+create or replace function bh_last_prices(p_product bigint, p_customer bigint default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r jsonb;
+begin
+  perform bh_need(null);
+  if not bh_can('lichsu') then return jsonb_build_object('denied', true); end if;
+  select jsonb_build_object(
+    'recent', (select coalesce(jsonb_agg(x), '[]') from (select it.price - it.discount price, it.qty, it.unit, i.code, i.created_at at, i.customer_name who
+            from bh_invoice_items it join bh_invoices i on i.id = it.invoice_id where it.product_id = p_product and not it.gift and i.status = 'done' order by i.created_at desc limit 5) x),
+    'recent_cust', case when p_customer is null then '[]'::jsonb else (select coalesce(jsonb_agg(x), '[]') from (select it.price - it.discount price, it.qty, it.unit, i.code, i.created_at at, i.customer_name who
+            from bh_invoice_items it join bh_invoices i on i.id = it.invoice_id where it.product_id = p_product and i.customer_id = p_customer and not it.gift and i.status = 'done' order by i.created_at desc limit 5) x) end) into r;
+  return r;
+end $$;

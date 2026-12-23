@@ -123,6 +123,8 @@ export async function renderPOS(main) {
     $('#mkhach', sh).onclick = e => { e.preventDefault(); openCustomerScreen(); };
     $('#moff', sh).onclick = e => { e.preventDefault(); setTimeout(offlineBox, 50); };
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
+    // Trang bán hàng riêng: các mục quản lý mở ở tab khác, màn hình bán hàng vẫn giữ nguyên
+    if (S.solo) $$('.moregrid a[href^="#/"]', sh).forEach(a => a.onclick = e => { e.preventDefault(); closeModal(); window.open(location.pathname + a.getAttribute('href'), 'tnbh-main'); });
     $('#mclock', sh).onclick = e => { e.preventDefault(); import('./staff.js').then(x => x.clockBox()); };
   };
   $('#pnote').onchange = e => { T().note = e.target.value; save(); };
@@ -221,7 +223,7 @@ function drawCart() {
 function lineMenu(btn, it, t, k, redraw) {
   document.querySelectorAll('.lmenu').forEach(x => x.remove());
   const m = document.createElement('div'); m.className = 'lmenu';
-  m.innerHTML = `<button data-m="note">✎ Ghi chú</button><button data-m="info">ⓘ Xem chi tiết</button><button data-m="last">↺ Giá bán gần nhất</button>`;
+  m.innerHTML = `<button data-m="last"><span class="lmi">$</span> Xem giá bán gần nhất</button><button data-m="note"><span class="lmi">✎</span> Ghi chú</button><button data-m="info"><span class="lmi">ⓘ</span> Xem chi tiết</button>`;
   document.body.appendChild(m);
   const r = btn.getBoundingClientRect(); m.style.top = (r.bottom + 4) + 'px'; m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + 'px';
   const close = () => { m.remove(); document.removeEventListener('mousedown', out); };
@@ -245,15 +247,35 @@ async function productInfo(it, t, redraw) {
   import('./branch.js').then(async x => { const h = await x.branchStockHtml(p); const b = $('#pibr', sh); if (b && h) b.innerHTML = '<h3>Tồn theo chi nhánh</h3>' + h; }).catch(() => {});
   fillLast($('#pilast', sh), it, t, redraw);
 }
+// Giá bán gần nhất (5 lần): chọn 1 dòng rồi bấm "Áp dụng giá bán"
 async function lastPrices(it, t, redraw) {
-  const sh = openModal(`${modalHead('Giá bán gần nhất', esc(it.name))}<div id="pilast"><div class="center"><div class="spin"></div></div></div><div class="mfoot"><button class="btn" data-close>Đóng</button></div>`, { wide: true });
-  fillLast($('#pilast', sh), it, t, redraw);
+  const cu = t.customer ? S.customers.find(c => c.id === t.customer) : null;
+  const sh = openModal(`${modalHead('Giá bán gần nhất (5 lần)', esc(it.name))}${cu ? `<div class="pills" id="lpk"><button class="pill on" data-k="cust">Của khách ${esc(cu.name)}</button><button class="pill" data-k="all">Mọi khách</button></div>` : ''}
+    <div id="lpt" class="mt"><div class="center"><div class="spin"></div></div></div>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="lpok" disabled>Áp dụng giá bán</button></div>`, { wide: true });
+  let r; try { r = await rpc('bh_last_prices', { p_product: it.product_id, p_customer: t.customer || null }); } catch (e) { $('#lpt', sh).innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  let kind = cu ? 'cust' : 'all', sel = null;
+  const draw = () => {
+    const box = $('#lpt', sh); if (!box) return;
+    if (r.denied) { box.innerHTML = '<div class="lpempty">🔒<p>Bạn chưa được cấp quyền xem giá bán các ngày trước.</p></div>'; return; }
+    const L = (kind === 'cust' ? r.recent_cust : r.recent) || [];
+    if (sel == null && L.length) sel = 0;
+    box.innerHTML = `<div class="tw"><table class="dt lpt"><thead><tr><th></th><th>Mã phiếu</th><th>Thời gian</th>${kind === 'all' ? '<th>Khách hàng</th>' : ''}<th class="n">Số lượng</th><th class="n">Giá bán</th><th class="n">Thành tiền</th></tr></thead><tbody>
+      ${L.length ? L.map((x, k) => `<tr data-k="${k}" class="${k === sel ? 'on' : ''}"><td><input type="radio" name="lps"${k === sel ? ' checked' : ''}></td><td><b>${esc(x.code)}</b></td><td>${dt(x.at)}</td>${kind === 'all' ? `<td>${esc(x.who || 'Khách lẻ')}</td>` : ''}<td class="n">${qtyF(x.qty)}${x.unit ? ' ' + esc(x.unit) : ''}</td><td class="n"><b>${money(x.price)}</b></td><td class="n">${money(Math.round(x.price * x.qty))}</td></tr>`).join('')
+        : `<tr><td colspan="7"><div class="lpempty">📭<p>Chưa có dữ liệu</p></div></td></tr>`}</tbody></table></div>`;
+    $$('tr[data-k]', box).forEach(tr => tr.onclick = () => { sel = +tr.dataset.k; draw(); });
+    const ok2 = $('#lpok', sh); ok2.disabled = !L.length || !can('sua_gia'); ok2.title = can('sua_gia') ? '' : 'Bạn chưa có quyền sửa giá';
+    ok2.onclick = () => { const x = L[sel]; if (!x) return; it.price = +x.price; it.discount = 0; closeModal(); redraw(); toast('Đã áp dụng giá ' + money(it.price)); };
+  };
+  $$('#lpk [data-k]', sh).forEach(b => b.onclick = () => { kind = b.dataset.k; sel = null; $$('#lpk .pill', sh).forEach(x => x.classList.toggle('on', x === b)); draw(); });
+  draw();
 }
 async function fillLast(box, it, t, redraw) {
   let r; try { r = await rpc('bh_last_prices', { p_product: it.product_id, p_customer: t.customer || null }); } catch (e) { box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   if (!box.isConnected) return;
   if (r.denied) { box.innerHTML = '<p class="mute">Bạn chưa được cấp quyền xem giá bán các ngày trước.</p>'; return; }
   const cu = t.customer ? S.customers.find(c => c.id === t.customer) : null;
+  r.any = r.any || (r.recent || [])[0]; r.cust = r.cust || (r.recent_cust || [])[0];
   const card = (lbl, x) => x ? `<div class="lpc"><span>${lbl}</span><b>${money(x.price)}</b><small>${esc(x.code)} · ${dt(x.at)} · SL ${qtyF(x.qty)}${x.unit ? ' ' + esc(x.unit) : ''}</small>${can('sua_gia') ? `<button class="btn sm" data-ap="${x.price}">Áp dụng giá này</button>` : ''}</div>` : `<div class="lpc mute"><span>${lbl}</span><b>—</b><small>Chưa bán lần nào</small></div>`;
   box.innerHTML = `<div class="lpw">${cu ? card('Lần gần nhất bán cho ' + esc(cu.name), r.cust) : ''}${card('Lần gần nhất (mọi khách)', r.any)}</div>
     ${(r.recent || []).length ? table(r.recent, [{ t: 'Hóa đơn', r: x => esc(x.code) }, { t: 'Thời gian', r: x => dt(x.at) }, { t: 'Khách hàng', r: x => esc(x.who || 'Khách lẻ') }, { t: 'SL', n: 1, r: x => qtyF(x.qty) }, { t: 'Giá bán', n: 1, r: x => `<b>${money(x.price)}</b>` }]).html : ''}`;

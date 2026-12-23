@@ -46,6 +46,7 @@ export async function pageInvoices(m) {
 }
 export async function invoiceDetail(id, box, after) {
   if (!box) box = modalBox('Chi tiết hóa đơn');
+  if (!window.__pbs) window.__pbs = await sb.from('bh_pricebooks').select('id,name').then(x => x.data || []).catch(() => []);
   const inv = ok(await sb.from('bh_invoices').select('*').eq('id', id).single());
   const items = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', id).order('id'));
   const dl = inv.delivery || null, owe = inv.total - inv.paid - (inv.cod_collected ? 0 : inv.cod);
@@ -53,13 +54,21 @@ export async function invoiceDetail(id, box, after) {
     title: `${esc(inv.code)} ${stBadge(inv.status)}`,
     tabs: [
       ['info', 'Thông tin', el => {
-        el.innerHTML = kvGrid([['Mã hóa đơn', esc(inv.code)], ['Thời gian', dt(inv.created_at)], ['Khách hàng', esc(inv.customer_name)], ['Người bán', esc(nameOf(inv.staff))], ['Phương thức', methodName(inv.method)], inv.order_id && ['Từ đặt hàng', 'Có'], dl && ['Người nhận', esc([dl.receiver, dl.phone].filter(Boolean).join(' – ') || '—')], dl && ['Địa chỉ giao', esc(dl.address || '—')], dl && ['Trạng thái giao', esc((DST[inv.delivery_status] || [''])[0])], ['Ghi chú', esc(inv.note || '—')]])
+        const cu = inv.customer_id ? S.customers.find(c => c.id === inv.customer_id) : null;
+        const pbName = inv.pricebook_id ? ((window.__pbs || []).find(b => b.id === inv.pricebook_id) || {}).name || 'Bảng giá riêng' : 'Bảng giá chung';
+        const brName = S.multi ? ((S.branches || []).find(b => b.id === inv.branch_id) || {}).name || '' : '';
+        el.innerHTML = `<div class="ivh"><div class="ivt">${cu ? `<b class="lnk ivcu" title="Xem khách hàng">${esc((cu.code ? cu.code + ' - ' : '') + inv.customer_name)} ↗</b>` : `<b>${esc(inv.customer_name || 'Khách lẻ')}</b>`}<span class="ivcode">${esc(inv.code)}</span>${stBadge(inv.status)}<span class="grow"></span>${brName ? `<span class="mute">${esc(brName)}</span>` : ''}</div>
+          <div class="ivm"><div><span>Người tạo:</span><b>${esc(nameOf(inv.staff))}</b></div><div><span>Người bán:</span><b>${esc(nameOf(inv.staff))}</b></div><div><span>Ngày bán:</span><b>${dt(inv.created_at)}</b></div>
+            <div><span>Kênh bán:</span><b>${inv.order_id ? 'Từ đặt hàng' : dl ? 'Bán giao hàng' : 'Bán trực tiếp'}</b></div><div><span>Bảng giá:</span><b>${esc(pbName)}</b></div><div><span>Phương thức:</span><b>${methodName(inv.method)}</b></div>
+            ${dl ? `<div><span>Người nhận:</span><b>${esc([dl.receiver, dl.phone].filter(Boolean).join(' – ') || '—')}</b></div><div><span>Địa chỉ giao:</span><b>${esc(dl.address || '—')}</b></div><div><span>Trạng thái giao:</span><b>${esc((DST[inv.delivery_status] || [''])[0])}</b></div>` : ''}</div></div>`
           + table(items, [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) + (i.gift ? ' <span class="bdg green">Tặng</span>' : '') + (i.unit && i.rate > 1 ? ` <span class="mute small">(${esc(i.unit)})</span>` : '') + (i.serials && i.serials.length ? `<div class="mute small">Serial: ${esc(i.serials.join(', '))}</div>` : '') }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) + (i.returned_qty ? `<div class="amber small">đã trả ${qtyF(i.returned_qty)}</div>` : '') }, { t: 'Đơn giá', n: 1, r: i => money(i.price) }, { t: 'Giảm giá', n: 1, r: i => money(i.discount) }, { t: 'Giá bán', n: 1, r: i => money(i.price - i.discount) }, { t: 'Thành tiền', n: 1, r: i => money((i.price - i.discount) * i.qty) }]).html
           + `<div class="totals"><div><span>Tổng tiền hàng (${qtyF(sumBy(items, i => i.qty))})</span><b>${money(inv.subtotal)}</b></div><div><span>Giảm giá hóa đơn</span><b>${money(inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0))}</b></div>
             ${inv.promo_discount ? `<div class="green"><span>Khuyến mại</span><b>−${money(inv.promo_discount)}</b></div>` : ''}${inv.voucher_discount ? `<div class="green"><span>Voucher ${esc(inv.voucher_code)}</span><b>−${money(inv.voucher_discount)}</b></div>` : ''}${inv.points_discount ? `<div class="green"><span>Đổi ${qtyF(inv.points_used)} điểm</span><b>−${money(inv.points_discount)}</b></div>` : ''}
             ${(inv.surcharges || []).map(x => `<div><span>${esc(x.name)}</span><b>${money(x.amount)}</b></div>`).join('')}${inv.ship_fee ? `<div><span>Phí giao hàng</span><b>${money(inv.ship_fee)}</b></div>` : ''}
             <div class="big"><span>Khách cần trả</span><b>${money(inv.total)}</b></div><div><span>Khách đã trả</span><b>${money(inv.paid)}</b></div>${(inv.payments || []).length > 1 ? inv.payments.map(x => `<div class="mute"><span>· ${METHODS[x.method] || x.method}</span><b>${money(x.amount)}</b></div>`).join('') : ''}${inv.points_earned ? `<div class="mute"><span>Điểm tích lũy</span><b>+${qtyF(inv.points_earned)}</b></div>` : ''}${inv.cod && !inv.cod_collected ? `<div class="amber"><span>Thu hộ (COD) chưa nhận</span><b>${money(inv.cod)}</b></div>` : ''}
             ${owe > 0 && inv.status === 'done' ? `<div class="red"><span>Còn nợ</span><b>${money(owe)}</b></div>` : ''}${inv.returned ? `<div class="amber"><span>Đã trả hàng</span><b>${money(inv.returned)}</b></div>` : ''}${can('gia_von') ? `<div class="mute"><span>Lợi nhuận gộp</span><b>${money(inv.total - inv.ship_fee - inv.cost_total)}</b></div>` : ''}</div>`;
+        const tt = $('.totals', el); if (tt) { const w = document.createElement('div'); w.className = 'ivfoot'; tt.parentNode.insertBefore(w, tt); w.innerHTML = `<div class="ivnote">${inv.note ? esc(inv.note) : '<span class="mute">Ghi chú…</span>'}</div>`; w.appendChild(tt); }
+        const cl = $('.ivcu', el); if (cl) cl.onclick = () => import('./partners.js').then(x => x.customerCard(inv.customer_id, 'info'));
       }],
       ['pay', 'Lịch sử thanh toán', async el => {
         const c = can('quy') || can('baocao') ? ok(await sb.from('bh_cash').select('*').or(`ref.eq.${inv.code},ref.like."*→ ${inv.code}"`).order('created_at')) : [];
