@@ -178,11 +178,23 @@ export async function pageSettings(m) {
     b.innerHTML = `<form class="card fgrid" id="prf"><h2 class="span2">Mẫu in hóa đơn</h2>
       <label class="f"><span>Khổ giấy in</span><select name="paper">${[['80mm', 'Máy in nhiệt K80'], ['58mm', 'Máy in nhiệt K58'], ['A5', 'Khổ A5'], ['A4', 'Khổ A4']].map(([k, l]) => `<option value="${k}"${(sh.paper || '80mm') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="f"><span>Khổ in phiếu nhập, kiểm kho, chuyển hàng…</span><select name="docpaper">${[['A4', 'Khổ A4'], ['A5', 'Khổ A5'], ['80mm', 'Máy in nhiệt K80']].map(([k, l]) => `<option value="${k}"${(sh.docPaper || 'A4') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><span>Số liên in mỗi hóa đơn</span><select name="copies">${[1, 2, 3].map(n => `<option value="${n}"${(+sh.copies || 1) === n ? ' selected' : ''}>${n} liên${n === 2 ? ' (1 cho khách, 1 cửa hàng giữ)' : ''}</option>`).join('')}</select></label>
       <label class="f"><span>Lời chào cuối hóa đơn</span><input name="footer" value="${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}"></label>
       <label class="f span2"><span>Dòng thông tin thêm đầu hóa đơn (vd: website, fanpage)</span><input name="header" value="${esc(sh.header || '')}"></label>
       <div class="span2 chks"><label class="chk"><input type="checkbox" name="logo" ${sh.printLogo !== false ? 'checked' : ''}> In logo cửa hàng</label><label class="chk"><input type="checkbox" name="staff" ${sh.printStaff !== false ? 'checked' : ''}> In tên thu ngân</label><label class="chk"><input type="checkbox" name="qr" ${sh.printQr !== false ? 'checked' : ''}> In mã QR chuyển khoản</label></div>
       <div class="f span2"><span>Logo cửa hàng</span><div class="row"><label class="imgup sm">${sh.logo ? `<img src="${imgUrl(sh.logo)}" alt="">` : `<span>${icon('image')}</span>`}<input type="file" accept="image/*" id="lgf" hidden></label><span class="mute small">Ảnh vuông, nền trắng là đẹp nhất.</span></div></div>
       <div class="span2"><button type="button" class="btn ol" id="prv">${icon('print')} In thử</button></div>
+      <div class="span2 prguide"><h2>Kết nối máy in</h2>
+        <ol class="small">
+          <li><b>Cắm máy in</b> (máy in nhiệt K80/K58 hoặc máy in A4/A5) vào máy tính bằng dây USB hoặc mạng LAN, bật nguồn.</li>
+          <li><b>Cài driver</b> đi kèm máy in (đĩa hoặc tải trên trang của hãng: Xprinter, Epson, Antech…). Cài xong, máy in hiện trong <i>Cài đặt Windows → Bluetooth & thiết bị → Máy in & máy quét</i>.</li>
+          <li>Trong mục đó, bấm vào máy in → <b>Đặt làm mặc định</b>. Với máy in nhiệt, vào <i>Tùy chọn in</i> chọn khổ giấy 80mm (hoặc 58mm) cho đúng giấy.</li>
+          <li>Chọn <b>Khổ giấy in</b> ở trên cho đúng loại máy in rồi bấm <b>In thử</b>. Lần đầu, trong hộp thoại in chọn đúng máy in, <i>Lề: Không</i>, tắt <i>Đầu trang và chân trang</i> – trình duyệt sẽ nhớ cho lần sau.</li>
+        </ol>
+        <h3>In luôn, không hiện hộp thoại hỏi (máy tính Windows)</h3>
+        <p class="small">Tải biểu tượng dưới đây về máy, để ra màn hình chính (Desktop), rồi <b>luôn mở phần mềm bán hàng bằng biểu tượng này</b>. Khi thanh toán, hóa đơn được in thẳng ra <b>máy in mặc định</b> mà không hỏi. Lần đầu mở cần đăng nhập lại 1 lần.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn ol" data-kiosk="chrome">${icon('download')} Biểu tượng in nhanh – Google Chrome</button><button type="button" class="btn ol" data-kiosk="msedge">${icon('download')} Biểu tượng in nhanh – Microsoft Edge</button></div>
+        <p class="mute small">Muốn in ra máy in khác thì đổi <b>máy in mặc định</b> của Windows. Trên điện thoại / máy tính bảng, hóa đơn in qua hộp thoại in của máy (máy in Wi-Fi hoặc máy in có ứng dụng in của hãng).</p></div>
       <h2 class="span2">Tài khoản ngân hàng (mã QR chuyển khoản)</h2>
       <label class="f"><span>Ngân hàng</span><select name="bin"><option value="">— Chọn ngân hàng —</option>${BANKS.map(([c, n]) => `<option value="${c}"${bk.bin === c ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="f"><span>Số tài khoản</span><input name="acc" value="${esc(bk.acc || '')}" inputmode="numeric"></label>
@@ -191,8 +203,15 @@ export async function pageSettings(m) {
       <div class="span2 mfoot"><button class="btn pri" id="prs">Lưu</button></div></form>`;
     let logo = sh.logo || '';
     $('#lgf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { logo = await uploadImage(f); $('.imgup.sm').innerHTML = `<img src="${imgUrl(logo)}" alt="">`; } catch (er) { fail(er); } };
-    $('#prv').onclick = () => printHtml(receiptHtml({ code: 'HD000000', created_at: new Date().toISOString(), staff: S.me.username, customer_name: 'Khách lẻ', subtotal: 60000, discount: 0, total: 60000, paid: 60000, method: 'tien_mat', cod: 0, ship_fee: 0 }, [{ name: 'Hàng mẫu', qty: 2, price: 30000, discount: 0 }]), { size: $('[name=paper]').value });
-    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), docPaper: g('docpaper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
+    $$('[data-kiosk]').forEach(btn => btn.onclick = () => {
+      const exe = btn.dataset.kiosk, url = location.origin + '/';
+      const bat = ['@echo off', 'rem Mo phan mem ban hang Thao Nguyen - in hoa don thang ra may in mac dinh, khong hien hop thoai',
+        `start "" ${exe} --kiosk-printing --user-data-dir="%LOCALAPPDATA%\\ThaoNguyenBanHang-${exe}" --app=${url}`, ''].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' })); a.download = 'Ban hang Thao Nguyen - in nhanh.bat'; document.body.appendChild(a); a.click(); a.remove();
+      toast('Đã tải biểu tượng. Mở thư mục Tải về, kéo file ra màn hình chính rồi bấm đúp để mở.');
+    });
+    $('#prv').onclick = () => printHtml(receiptHtml({ code: 'HD000000', created_at: new Date().toISOString(), staff: S.me.username, customer_name: 'Khách lẻ', subtotal: 60000, discount: 0, total: 60000, paid: 60000, method: 'tien_mat', cod: 0, ship_fee: 0 }, [{ name: 'Hàng mẫu', qty: 2, price: 30000, discount: 0 }]), { size: $('[name=paper]').value, copies: +$('[name=copies]').value || 1 });
+    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), copies: +g('copies') || 1, docPaper: g('docpaper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
   } else {
     b.innerHTML = `<div class="card">${`<div class="kvg"><div><span>Họ tên</span><b>${esc(S.me.name)}</b></div><div><span>Tên đăng nhập</span><b>${esc(S.me.username)}</b></div><div><span>Vai trò</span><b>${ROLES[S.me.role]}</b></div></div>`}</div>
       <form class="card" id="pwf"><h2>Đổi mật khẩu</h2><label class="f"><span>Mật khẩu hiện tại</span><input type="password" name="o" required autocomplete="current-password"></label>

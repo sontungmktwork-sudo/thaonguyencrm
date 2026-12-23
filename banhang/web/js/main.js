@@ -1,5 +1,5 @@
 // Thảo Nguyên Bán Hàng – khung app: đăng nhập, menu ngang có menu xổ xuống (kiểu KiotViet), điều hướng
-import { sb, ok, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, loadStaff, loadShop, loadCats, loadBranches, ensure, saveSnap, readSnap, isOfflineErr, icon, openModal, modalHead, closeModal } from './core.js';
+import { sb, ok, api, ONLINE, S, $, $$, esc, emailOf, can, isAdmin, ROLES, fail, toast, loadStaff, loadShop, loadCats, loadBranches, ensure, saveSnap, readSnap, isOfflineErr, icon, openModal, modalHead, closeModal } from './core.js';
 import { renderPOS } from './pos.js';
 import { pageDashboard, pageCash } from './dash.js';
 import { pageProducts, pagePrices, pageChecks, pageWriteoffs } from './goods.js';
@@ -132,6 +132,7 @@ async function start() {
   ensure('p', 'c').then(() => saveSnap()).catch(() => {});
   logLogin();
   if (can('cs')) startCare().catch(() => {});
+  import('./backupdir.js').then(x => x.startBackupDir()).catch(() => {});
   route();
 }
 
@@ -167,7 +168,7 @@ function shell() {
   $('#tclock').onclick = () => clockBox().catch(fail);
   $('#thelp').onclick = () => openModal(`${modalHead('Hỗ trợ sử dụng')}<ul class="help"><li><b>Bán hàng:</b> bấm nút <b>Bán hàng</b> góc phải. Tìm hàng (F3), chọn khách (F4), thanh toán (F9).</li><li><b>Thêm hàng hóa:</b> Hàng hóa → Danh sách hàng hóa → <b>+ Tạo mới</b> hoặc <b>Import file</b> (có file mẫu).</li><li><b>Nhập hàng:</b> Mua hàng → Nhập hàng → <b>+ Nhập hàng</b>. Tồn kho và giá vốn tự cập nhật.</li><li><b>Bán giao hàng:</b> trong màn hình bán hàng chọn <b>Bán giao hàng</b>, theo dõi ở Đơn hàng → Vận đơn.</li><li><b>Nhân viên:</b> Nhân viên → Danh sách nhân viên → <b>+ Nhân viên</b>, chọn quyền cho từng người.</li><li><b>Website bán hàng:</b> Bán online → Website bán hàng → bật “Mở bán online”, gửi link cho khách.</li></ul>`);
   $('#tbell').onclick = e => { e.stopPropagation(); const nd = $('.ndrop'), u = $('.udrop'); if (u) u.hidden = true; if (!nd.hidden) { nd.hidden = true; return; } nd.innerHTML = '<div class="ndh"><b>Thông báo</b></div><div class="center"><div class="spin"></div></div>'; nd.hidden = false; notifications(true); };
-  $('.ndrop').onclick = e => { e.stopPropagation(); const l = e.target.closest('a'); if (l) { if (l.dataset.bk) { sessionStorage.setItem('tnbh-set-tab', 'bk'); if (location.hash === '#/caidat') route(); } $('.ndrop').hidden = true; } };
+  $('.ndrop').onclick = e => { e.stopPropagation(); const l = e.target.closest('a'); if (l && l.dataset.bkperm) { e.preventDefault(); $('.ndrop').hidden = true; import('./backupdir.js').then(async x => { if (await x.allowDir()) { const r = await x.syncBackupDir(); toast(r.saved ? `Đã lưu ${r.saved} bản sao lưu vào thư mục ${r.dir}` : 'Thư mục sao lưu đã đủ bản mới nhất'); notifications(false); } }).catch(fail); return; } if (l) { if (l.dataset.bk) { sessionStorage.setItem('tnbh-set-tab', 'bk'); if (location.hash === '#/caidat') route(); } $('.ndrop').hidden = true; } };
   bindBranchSwitcher(() => { notifications(false); route(); });
   notifications(false);
   $('#more').onclick = () => {
@@ -181,17 +182,18 @@ async function notifications(show) {
   try {
     const bk = isAdmin() ? await sb.from('bh_backups').select('kind,at,downloaded_at').order('at', { ascending: false }).limit(60).then(ok).catch(() => null) : null;
     const bkAuto = bk && bk.find(x => x.kind === 'auto'), bkDl = bk && bk.find(x => x.downloaded_at);
+    const bkDir = bk ? await import('./backupdir.js').then(x => x.dirState()).catch(() => 'none') : 'none';
     const bkWarn = !bk ? '' : !bkAuto || Date.now() - new Date(bkAuto.at).getTime() > 2 * 864e5 ? 'Sao lưu tự động chưa chạy hơn 2 ngày – cần kiểm tra' : !bkDl || Date.now() - new Date(bkDl.downloaded_at).getTime() > 7 * 864e5 ? 'Đã hơn 7 ngày chưa tải bản sao lưu về máy' : '';
     const [on, low, cod, exp] = await Promise.all([sb.from('bh_orders').select('id,code,customer_name,total,created_at').eq('source', 'online').eq('status', 'tam').order('created_at', { ascending: false }).limit(20).then(ok),
       stockAlerts().then(L => L.filter(r => !r.dead)).catch(() => []),
       sb.from('bh_invoices').select('id').eq('status', 'done').eq('cod_collected', false).gt('cod', 0).eq('delivery_status', 'thanh_cong').limit(100).then(ok).catch(() => []),
       (S.branch ? sb.from('bh_lots').select('id,expiry').gt('stock', 0).eq('branch_id', S.branch) : sb.from('bh_lots').select('id,expiry').gt('stock', 0)).not('expiry', 'is', null).limit(2000).then(ok).then(l => l.filter(x => daysTo(x.expiry) <= 30)).catch(() => [])]);
-    const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0) + (exp.length ? 1 : 0) + (bkWarn ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
+    const n = on.length + (low.length ? 1 : 0) + (cod.length ? 1 : 0) + (exp.length ? 1 : 0) + (bkWarn ? 1 : 0) + (bkDir === 'prompt' ? 1 : 0), d = $('.dotn'); if (d) { d.hidden = !n; d.textContent = n > 9 ? '9+' : n; }
     if (!show) return;
     const nd = $('.ndrop'); if (!nd || nd.hidden) return;
     nd.innerHTML = `<div class="ndh"><b>Thông báo</b>${n ? `<span class="mute small">${n} mục</span>` : ''}</div><div class="notis">${on.map(o => `<a href="#/dathang" class="noti">${icon('cart')}<div><b>Đơn online mới ${esc(o.code)}</b><span>${esc(o.customer_name)} · ${new Intl.NumberFormat('en-US').format(o.total)} · ${new Date(o.created_at).toLocaleString('vi-VN')}</span></div></a>`).join('')}
       ${low.length ? `<a href="#/canhbaoton" class="noti">${icon('box')}<div><b>${low.length} hàng hết hoặc sắp hết</b><span>${esc(low.slice(0, 4).map(r => r.p.name).join(', '))}${low.length > 4 ? '…' : ''}</span></div></a>` : ''}
-      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${bkWarn ? `<a href="#/caidat" class="noti" data-bk="1">${icon('download')}<div><b>${bkWarn}</b><span>Thiết lập → Sao lưu dữ liệu</span></div></a>` : ''}${n ? '' : '<p class="mute center-t" style="padding:16px 0">Không có thông báo mới.</p>'}</div>`;
+      ${cod.length ? `<a href="#/vandon" class="noti">${icon('truck')}<div><b>${cod.length} vận đơn đã giao chưa nhận tiền thu hộ</b><span>Đơn hàng → Vận đơn</span></div></a>` : ''}${exp.length ? `<a href="#/hansudung" class="noti">${icon('clock')}<div><b>${exp.length} lô hàng hết hạn hoặc sắp hết hạn (30 ngày)</b><span>Hàng hóa → Hạn sử dụng</span></div></a>` : ''}${bkDir === 'prompt' ? `<a href="#" class="noti" data-bkperm="1">${icon('download')}<div><b>Bấm để cho phép tự lưu sao lưu vào thư mục trên máy</b><span>Trình duyệt cần anh/chị cho phép lại sau khi mở máy</span></div></a>` : ''}${bkWarn ? `<a href="#/caidat" class="noti" data-bk="1">${icon('download')}<div><b>${bkWarn}</b><span>Thiết lập → Sao lưu dữ liệu</span></div></a>` : ''}${n ? '' : '<p class="mute center-t" style="padding:16px 0">Không có thông báo mới.</p>'}</div>`;
   } catch (e) { if (show) { const nd = $('.ndrop'); if (nd) nd.innerHTML = `<div class="ndh"><b>Thông báo</b></div><p class="red small" style="padding:10px">${esc(e.message || 'Không tải được thông báo')}</p>`; } }
 }
 

@@ -363,12 +363,12 @@ async function pay() {
     }
     if (!dh) t.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p && p.track_stock) p.stock = +(p.stock - i.qty * (i.rate || 1)).toFixed(3); });
     if (P.print) {
-      if (dh) printHtml(orderHtml(t, c, r.code), { size: S.shop.paper || '80mm' });
-      else if (r.offline) printHtml(orderHtml(t, c, r.code, 'HÓA ĐƠN BÁN HÀNG', 'Hóa đơn tạm – sẽ được ghi vào hệ thống khi có mạng'), { size: S.shop.paper || '80mm' });
+      if (dh) printHtml(orderHtml(t, c, r.code), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 });
+      else if (r.offline) printHtml(orderHtml(t, c, r.code, 'HÓA ĐƠN BÁN HÀNG', 'Hóa đơn tạm – sẽ được ghi vào hệ thống khi có mạng'), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 });
       else {
         const inv = ok(await sb.from('bh_invoices').select('*').eq('id', r.id).single()), its = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', r.id).order('id'));
         const cu = S.customers.find(x => x.id === inv.customer_id); inv.given = c.paid + (t.deposit || 0); inv.customer_phone = cu ? cu.phone : '';
-        printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm' });
+        printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 });
       }
     }
     if (!dh) showThanks(r.total);

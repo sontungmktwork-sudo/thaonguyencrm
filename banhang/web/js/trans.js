@@ -69,7 +69,7 @@ export async function invoiceDetail(id, box, after) {
     bind: el => {
       const b = a => $(`.dact [data-a=${a}]`, el);
       b('a4').onclick = () => { const cu = S.customers.find(x => x.id === inv.customer_id); printInvoiceA4({ ...inv, customer_phone: cu ? cu.phone : '' }, items); };
-      b('print').onclick = () => { const cu = S.customers.find(x => x.id === inv.customer_id); printHtml(receiptHtml({ ...inv, customer_phone: cu ? cu.phone : '' }, items), { size: S.shop.paper || '80mm' }); };
+      b('print').onclick = () => { const cu = S.customers.find(x => x.id === inv.customer_id); printHtml(receiptHtml({ ...inv, customer_phone: cu ? cu.phone : '' }, items), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 }); };
       const c = b('cancel'); if (c) c.onclick = async () => {
         if (!await confirmBox(`Hủy hóa đơn <b>${esc(inv.code)}</b>? Hàng được cộng lại vào kho, các phiếu thu và công nợ của hóa đơn bị hủy theo.`, 'Hủy hóa đơn')) return;
         try { await rpc('bh_cancel_invoice', { p_id: inv.id }); toast('Đã hủy ' + inv.code); loadProducts(); loadCustomers(); closeIfModal(el); after && after(); } catch (e) { fail(e); }

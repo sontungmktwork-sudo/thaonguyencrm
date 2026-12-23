@@ -131,6 +131,7 @@ export async function backupBox(el) {
       <p>Hằng đêm lúc <b>2 giờ sáng</b>, máy chủ tự sao lưu <b>toàn bộ dữ liệu</b> (hàng hóa, khách hàng, hóa đơn, kho, sổ quỹ, chăm sóc khách hàng…), tự kiểm tra lại file rồi cất ở kho riêng, chỉ chủ / quản lý tải được. Giữ <b>30 ngày</b> gần nhất.</p>
       <p class="mute small">Để chắc chắn hơn, mỗi tuần nên bấm <b>Tải về</b> 1 bản mới nhất và cất vào Google Drive hoặc USB – phòng khi chính máy chủ gặp sự cố.</p>
       <div id="bklist"><div class="center"><div class="spin"></div></div></div></div>
+    <div class="card" id="bkdir"></div>
     <div class="card"><h2>Tải dữ liệu ra Excel</h2>
       <p>Tải toàn bộ dữ liệu cửa hàng về máy thành một file Excel để xem, đối chiếu (mỗi loại dữ liệu một trang tính).</p>
       <p class="mute small">${last ? 'Lần tải gần nhất trên máy này: <b>' + new Date(last).toLocaleString('vi-VN') + '</b>.' : 'Máy này chưa tải lần nào.'}</p>
@@ -158,6 +159,28 @@ export async function backupBox(el) {
     });
   };
   drawList();
+  // ---- Tự lưu về thư mục trên máy này ----
+  const bd = await import('./backupdir.js');
+  const drawDir = async () => {
+    const box = $('#bkdir', el); if (!box) return;
+    if (!isAdmin()) { box.remove(); return; }
+    if (!bd.dirSupported()) { box.innerHTML = `<h2>Tự lưu về thư mục trên máy tính</h2><p class="mute">Trình duyệt này chưa hỗ trợ. Hãy mở phần mềm bằng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b> trên máy tính để dùng tính năng này.</p>`; return; }
+    const h = await bd.getDir(), st = await bd.dirState();
+    let at = null; try { at = localStorage.getItem('tnbh-bkdir-at'); } catch (e) { /* bỏ qua */ }
+    box.innerHTML = `<div class="chead"><h2>Tự lưu về thư mục trên máy tính này</h2></div>
+      <p>Chọn 1 thư mục (vd: thư mục Google Drive trên máy, hoặc ổ USB). Mỗi ngày khi mở phần mềm, máy <b>tự tải bản sao lưu mới nhất</b> vào thư mục đó – không cần bấm gì.</p>
+      ${h ? `<p>Thư mục đang dùng: <b>📁 ${esc(h.name)}</b> ${st === 'granted' ? '<span class="bdg green">Đang tự lưu</span>' : '<span class="bdg amber">Cần cho phép lại</span>'}</p>
+        <p class="mute small">${at ? 'Lần kiểm tra/lưu gần nhất: <b>' + new Date(at).toLocaleString('vi-VN') + '</b>.' : 'Chưa lưu lần nào.'} Mỗi file một ngày, tên dạng <code>sao-luu-YYYYMMDD-HHMM.json.gz</code>.</p>` : '<p class="mute">Chưa chọn thư mục.</p>'}
+      <p class="mute small">Chỉ chạy khi phần mềm đang mở trên máy này (máy bán hàng mở mỗi ngày là đủ). Sau khi tắt / mở lại trình duyệt, có thể trình duyệt hỏi lại quyền: bấm <b>Cho phép</b> (chọn "Cho phép mỗi lần truy cập" nếu có) hoặc bấm thông báo ở chuông.</p>
+      <div class="mfoot">${h ? `<button class="btn" id="bdoff">Ngừng tự lưu</button><button class="btn" id="bdpick">Đổi thư mục</button>${st === 'granted' ? '' : '<button class="btn pri" id="bdallow">Cho phép lưu vào thư mục</button>'}<button class="btn pri" id="bdnow">Lưu ngay vào thư mục</button>` : '<button class="btn pri" id="bdpick">Chọn thư mục tự lưu</button>'}</div><p class="small" id="bdst"></p>`;
+    const msg = t => { const x = $('#bdst', box); if (x) x.textContent = t; };
+    const doSync = async btn => { busy(btn, true); msg('Đang lưu…'); try { const r = await bd.syncBackupDir(); msg(r.skip === 'perm' ? 'Chưa được cho phép lưu vào thư mục.' : r.saved ? `Đã lưu ${r.saved} bản sao lưu vào thư mục "${r.dir}".` : `Thư mục "${r.dir}" đã có đủ bản mới nhất.`); drawList(); } catch (er) { fail(er); msg(''); } busy(btn, false); };
+    const pk = $('#bdpick', box); if (pk) pk.onclick = async () => { try { await bd.pickDir(); await drawDir(); doSync($('#bdnow', box)); } catch (er) { if (er.name !== 'AbortError') fail(er); } };
+    const al = $('#bdallow', box); if (al) al.onclick = async () => { if (await bd.allowDir()) { await drawDir(); doSync($('#bdnow', box)); } };
+    const nw = $('#bdnow', box); if (nw) nw.onclick = async () => { if ((await bd.dirState()) !== 'granted' && !(await bd.allowDir())) return; doSync(nw); };
+    const off = $('#bdoff', box); if (off) off.onclick = async () => { await bd.forgetDir(); toast('Đã ngừng tự lưu vào thư mục'); drawDir(); };
+  };
+  drawDir();
   const now = $('#bknow', el); if (now) now.onclick = async e => {
     busy(e.target, true);
     try { const r = await api('backupNow'); toast(`Đã sao lưu ${r.rows.toLocaleString('vi-VN')} dòng dữ liệu`); await drawList(); } catch (er) { fail(er); }

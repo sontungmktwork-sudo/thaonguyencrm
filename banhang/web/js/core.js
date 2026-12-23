@@ -280,7 +280,8 @@ export async function scanCode() {
 }
 
 // ---------------- in ----------------
-export function printHtml(body, { size = '80mm' } = {}) {
+export function printHtml(body, { size = '80mm', copies = 1 } = {}) {
+  const n = Math.max(1, Math.min(3, parseInt(copies) || 1)); if (n > 1) body = Array.from({ length: n }, (_, i) => `<div${i < n - 1 ? ' style="page-break-after:always;break-after:page"' : ''}>${body}</div>`).join('');
   const f = document.createElement('iframe');
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
