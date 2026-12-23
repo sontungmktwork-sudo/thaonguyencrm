@@ -39,7 +39,7 @@ export const ROLES = { owner: 'Chủ cửa hàng', admin: 'Quản lý', staff: '
 export const PERM_GROUPS = [
   ['Bán hàng', [['ban', 'Bán hàng tại quầy, tạo hóa đơn', true], ['dathang', 'Tạo, sửa, hủy phiếu đặt hàng', true, 'ban'], ['giao', 'Giao hàng: vận đơn, trạng thái giao, đối tác giao hàng', true, 'ban'],
     ['baohanh', 'Bảo hành, sửa chữa', true, 'ban'], ['chotca', 'Mở ca, chốt ca, đếm tiền két', true, 'ban'], ['sua_gia', 'Sửa giá, giảm giá khi bán', false],
-    ['huy', 'Hủy hóa đơn', false], ['tra', 'Nhận trả hàng, đổi hàng', false, 'huy']]],
+    ['huy', 'Hủy hóa đơn', false], ['tra', 'Nhận trả hàng, đổi hàng', false, 'huy'], ['lichsu', 'Xem lại hóa đơn, trả hàng, giá bán của các ngày trước (không tích: chỉ xem được trong hôm nay)', false]]],
   ['Khách hàng', [['khach', 'Thêm, sửa khách hàng, nhóm khách', true], ['khuyenmai', 'Khuyến mại, voucher, tích điểm, hạng thành viên', false]]],
   ['Hàng hóa & kho', [['hang', 'Thêm, sửa hàng hóa, thiết lập giá', false], ['kiemkho', 'Kiểm kho', false, 'hang'], ['xuathuy', 'Xuất hủy, xuất dùng nội bộ', false, 'hang'],
     ['chuyenhang', 'Chuyển hàng giữa chi nhánh', false, 'hang'], ['sanxuat', 'Sản xuất, định lượng nguyên liệu', false, 'hang'], ['gia_von', 'Xem giá vốn, lợi nhuận', false]]],
@@ -286,12 +286,12 @@ export function printHtml(body, { size = '80mm', copies = 1 } = {}) {
   f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
   document.body.appendChild(f);
   const w = size === '80mm' ? '72mm' : size === '58mm' ? '50mm' : 'auto';
-  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>In</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap"><style>
+  f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>In</title><style>
     @page{size:${size === 'A4' ? 'A4' : size === 'A5' ? 'A5' : size + ' auto'};margin:${size === 'A4' || size === 'A5' ? '12mm' : '3mm'}}
-    body{font-family:'Be Vietnam Pro',Arial,Helvetica,sans-serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
+    body{font-family:'Times New Roman',Times,'Liberation Serif',serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
     h1{font-size:16px;margin:0 0 2px;text-align:center}.c{text-align:center}.r{text-align:right}.b{font-weight:700}.s{font-size:11px}
     table{width:100%;border-collapse:collapse}td,th{padding:3px 0;vertical-align:top}th{text-align:left;border-bottom:1px dashed #000}
-    .line{border-top:1px dashed #000;margin:6px 0}.big{font-size:15px}img{display:block;margin:6px auto;max-width:180px}
+    .line{border-top:1px dashed #000;margin:6px 0}.debtbox td{padding:2px 0}.big{font-size:15px}img{display:block;margin:6px auto;max-width:180px}
     ${size === 'A4' || size === 'A5' ? 'td,th{padding:5px 6px;border-bottom:1px solid #ccc}' : ''}
   </style></head><body>${body}</body></html>`);
   f.contentDocument.close();
@@ -325,7 +325,8 @@ export function receiptHtml(inv, items) {
   ${(inv.payments || []).length > 1 ? inv.payments.map(x => `<tr><td>${METHODS[x.method] || x.method}</td><td class="r">${money(x.amount)}</td></tr>`).join('') : `<tr><td>Khách thanh toán (${METHODS[inv.method] || ''})</td><td class="r">${money(inv.given ?? inv.paid)}</td></tr>`}
   ${inv.given > inv.total ? `<tr><td>Tiền thừa</td><td class="r">${money(inv.given - inv.total)}</td></tr>` : ''}
   ${inv.ship_fee ? `<tr><td>Phí giao hàng</td><td class="r">${money(inv.ship_fee)}</td></tr>` : ''}
-  ${inv.cod && !inv.cod_collected ? `<tr class="b"><td>Thu hộ (COD)</td><td class="r">${money(inv.cod)}</td></tr>` : remain > 0 ? `<tr class="b"><td>Còn nợ</td><td class="r">${money(remain)}</td></tr>` : ''}</table>
+  ${inv.cod && !inv.cod_collected ? `<tr class="b"><td>Thu hộ (COD)</td><td class="r">${money(inv.cod)}</td></tr>` : inv.old_debt == null && remain > 0 ? `<tr class="b"><td>Còn nợ</td><td class="r">${money(remain)}</td></tr>` : ''}</table>
+  ${inv.old_debt != null ? (() => { const od = inv.old_debt, all = od + inv.total, left = od + inv.total - inv.paid - (inv.cod || 0); return `<div class="line"></div><table class="debtbox"><tr><td>Nợ cũ</td><td class="r">${money(od)}</td></tr><tr><td>Hóa đơn này</td><td class="r">${money(inv.total)}</td></tr><tr class="b"><td>Tổng cộng</td><td class="r">${money(all)}</td></tr><tr><td>Đã thanh toán</td><td class="r">${money(inv.paid)}</td></tr><tr class="b big"><td>Còn lại</td><td class="r">${money(left)}</td></tr></table>`; })() : ''}
   ${inv.delivery ? `<div class="line"></div><div class="s"><b>Giao đến:</b> ${esc([inv.delivery.receiver, inv.delivery.phone].filter(Boolean).join(' – '))}<br>${esc(inv.delivery.address || '')}${inv.delivery.note ? '<br>Ghi chú: ' + esc(inv.delivery.note) : ''}</div>` : ''}
   ${qr ? `<img src="${qr}" alt=""><div class="c s">Quét mã để chuyển khoản</div>` : ''}
   ${inv.points_earned ? `<div class="s">Điểm tích lũy lần này: +${qtyF(inv.points_earned)}</div>` : ''}
@@ -591,4 +592,24 @@ export async function uploadImage(file) {
   const { error } = await sb.storage.from('bh-images').upload(path, blob, { contentType: 'image/webp', upsert: false });
   if (error) throw new Error('Không tải được ảnh: ' + error.message);
   return path;
+}
+
+// Ô số lượng có mũi tên ▲▼ (và phím mũi tên lên/xuống). Gắn cho mọi input.qs trong root.
+export function qtyArrows(root, { min = 0 } = {}) {
+  $$('input.qs', root).forEach(i => {
+    if (i.dataset.qsDone) return; i.dataset.qsDone = 1;
+    const w = document.createElement('span'); w.className = 'qsw'; i.parentNode.insertBefore(w, i); w.appendChild(i);
+    const a = document.createElement('span'); a.className = 'qsa'; a.innerHTML = '<button type="button" tabindex="-1" data-s="1" aria-label="Tăng">▲</button><button type="button" tabindex="-1" data-s="-1" aria-label="Giảm">▼</button>'; w.appendChild(a);
+    const step = d => { if (i.readOnly || i.disabled) return; const mx = i.dataset.max !== undefined ? +i.dataset.max : Infinity; const v = Math.min(mx, Math.max(min, +((parseQty(i.value) || 0) + d).toFixed(3))); i.value = qtyF(v); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); };
+    $$('button', a).forEach(b => { b.onmousedown = e => e.preventDefault(); b.onclick = e => { e.preventDefault(); e.stopPropagation(); step(+b.dataset.s); }; });
+    i.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); step(e.key === 'ArrowUp' ? 1 : -1); } });
+  });
+}
+
+// Nợ cũ của khách / NCC ngay trước chứng từ (để in "Nợ cũ – Đã thanh toán – Còn lại")
+export async function withOldDebt(doc, type = 'kh') {
+  const id = type === 'kh' ? doc.customer_id : doc.supplier_id;
+  if (!id || S.shop.printDebt === false) return doc;
+  try { const { data, error } = await sb.rpc('bh_debt_before', { p_type: type, p_id: id, p_at: doc.created_at }); if (!error) doc.old_debt = +data || 0; } catch (e) { /* không in nợ cũ */ }
+  return doc;
 }

@@ -70,8 +70,18 @@ export async function pageReport(m, qs) {
     } else if (RV.kind === 'loinhuan') {
       const other = otherCost(R), p = s.net - s.cost;
       html = `<div class="kpis"><div class="kpi"><span>Doanh thu thuần</span><b>${money(s.net)}</b></div><div class="kpi"><span>Giá vốn hàng bán</span><b>${money(s.cost)}</b></div><div class="kpi main"><span>Lợi nhuận gộp</span><b>${money(p)}</b><small>${s.net ? Math.round(p / s.net * 100) + '% doanh thu' : ''}</small></div><div class="kpi"><span>Xuất hủy hàng</span><b>${money(R2.writeoff)}</b></div><div class="kpi"><span>Chi phí khác (sổ quỹ)</span><b>${money(other)}</b></div><div class="kpi"><span>Lợi nhuận thuần ước tính</span><b class="${p - other - R2.writeoff < 0 ? 'red' : 'green'}">${money(p - other - R2.writeoff)}</b></div></div>`
-        + `<div class="card flush">${table(R.byDay.filter(x => x.rev || x.ret), [{ t: 'Ngày', r: x => x.d.split('-').reverse().join('/') }, { t: 'Doanh thu thuần', n: 1, r: x => money(x.rev - x.ret) }, { t: 'Giá vốn', n: 1, r: x => money(x.cost) }, { t: 'Lợi nhuận gộp', n: 1, r: x => `<b>${money(x.rev - x.ret - x.cost)}</b>` }, { t: 'Tỷ suất', n: 1, r: x => x.rev - x.ret ? Math.round((x.rev - x.ret - x.cost) / (x.rev - x.ret) * 100) + '%' : '' }], { foot: ['Tổng', money(s.net), money(s.cost), money(p), s.net ? Math.round(p / s.net * 100) + '%' : ''], empty: 'Chưa bán hàng' }).html}</div>`;
-      X = R.byDay.map(x => ({ 'Ngày': x.d, 'Doanh thu thuần': x.rev - x.ret, 'Giá vốn': x.cost, 'Lợi nhuận gộp': x.rev - x.ret - x.cost }));
+        + `<div class="pills mt" id="lnv"><button class="pill${RV.lnv !== 'day' ? ' on' : ''}" data-v="don">Lợi nhuận từng đơn</button><button class="pill${RV.lnv === 'day' ? ' on' : ''}" data-v="day">Theo ngày</button></div>`
+        + (RV.lnv === 'day'
+          ? `<div class="card flush">${table(R.byDay.filter(x => x.rev || x.ret), [{ t: 'Ngày', r: x => x.d.split('-').reverse().join('/') }, { t: 'Doanh thu thuần', n: 1, r: x => money(x.rev - x.ret) }, { t: 'Giá vốn', n: 1, r: x => money(x.cost) }, { t: 'Lợi nhuận gộp', n: 1, r: x => `<b>${money(x.rev - x.ret - x.cost)}</b>` }, { t: 'Tỷ suất', n: 1, r: x => x.rev - x.ret ? Math.round((x.rev - x.ret - x.cost) / (x.rev - x.ret) * 100) + '%' : '' }], { empty: 'Chưa có doanh thu trong kỳ' }).html}</div>`
+          : (() => {
+            const L = TXS.filter(t => (!RV.staff || t.staff === RV.staff) && (!RV.method || t.method === RV.method) && (!RV.cust || norm(t.who).includes(norm(RV.cust)))).slice().reverse();
+            const pf = t => (t.rev || 0) - (t.cost || 0);
+            return `<div class="card flush">${table(L, [{ t: 'Mã chứng từ', r: t => `<b>${esc(t.code)}</b>${t.k === 'tra' ? ' <span class="bdg amber">Trả hàng</span>' : ''}` }, { t: 'Thời gian', r: t => dt(t.t) }, { t: 'Khách hàng', r: t => esc(t.who || 'Khách lẻ') }, { t: 'Người bán', r: t => esc(nameOf(t.staff)) },
+              { t: 'Doanh thu thuần', n: 1, r: t => money(t.rev) }, { t: 'Giá vốn', n: 1, r: t => money(t.cost || 0) }, { t: 'Lợi nhuận', n: 1, r: t => `<b class="${pf(t) < 0 ? 'red' : 'green'}">${money(pf(t))}</b>` }, { t: 'Tỷ suất', n: 1, r: t => t.rev ? Math.round(pf(t) / t.rev * 100) + '%' : '' }],
+              { empty: 'Chưa có hóa đơn trong kỳ', foot: ['Tổng', `${L.filter(t => t.k === 'ban').length} hóa đơn`, '', '', money(sumBy(L, t => t.rev)), money(sumBy(L, t => t.cost || 0)), money(sumBy(L, pf)), ''] }).html}</div><p class="mute small">Doanh thu thuần từng đơn = tiền hàng sau giảm giá (chưa gồm phí giao hàng); phiếu trả hàng ghi âm.</p>`;
+          })());
+      X = RV.lnv === 'day' ? R.byDay.map(x => ({ 'Ngày': x.d, 'Doanh thu thuần': x.rev - x.ret, 'Giá vốn': x.cost, 'Lợi nhuận gộp': x.rev - x.ret - x.cost }))
+        : TXS.slice().reverse().map(t => ({ 'Mã chứng từ': t.code, 'Loại': t.k === 'tra' ? 'Trả hàng' : 'Bán hàng', 'Thời gian': dt(t.t), 'Khách hàng': t.who, 'Doanh thu thuần': t.rev, 'Giá vốn': t.cost || 0, 'Lợi nhuận': (t.rev || 0) - (t.cost || 0) }));
     } else if (RV.kind === 'hanghoa') {
       const rows = R.byProduct;
       html = chart ? hbars(rows.slice(0, 20).map(x => ({ l: x.name, v: x.rev, sub: 'SL ' + qtyF(x.qty) }))) : `<div class="card flush">${table(rows, [{ t: 'Mã hàng', r: x => esc(x.code || '') }, { t: 'Tên hàng', r: x => esc(x.name) }, { t: 'SL bán', n: 1, r: x => qtyF(x.qty) + ' ' + esc(x.unit || '') }, { t: 'Doanh thu', n: 1, r: x => money(x.rev) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: x => money(x.cost) }, { t: 'Lợi nhuận', n: 1, r: x => `<b>${money(x.rev - x.cost)}</b>` }, { t: 'Tỷ suất', n: 1, r: x => x.rev ? Math.round((x.rev - x.cost) / x.rev * 100) + '%' : '' }] : [])],
@@ -134,6 +144,7 @@ export async function pageReport(m, qs) {
       }
     }
     $('#rbody').innerHTML = html; if (after) after();
+    $$('#lnv [data-v]').forEach(b => b.onclick = () => { RV.lnv = b.dataset.v; draw(); });
   }
   load();
 }
@@ -181,7 +192,7 @@ export async function pageSettings(m) {
       <label class="f"><span>Số liên in mỗi hóa đơn</span><select name="copies">${[1, 2, 3].map(n => `<option value="${n}"${(+sh.copies || 1) === n ? ' selected' : ''}>${n} liên${n === 2 ? ' (1 cho khách, 1 cửa hàng giữ)' : ''}</option>`).join('')}</select></label>
       <label class="f"><span>Lời chào cuối hóa đơn</span><input name="footer" value="${esc(sh.footer || 'Cảm ơn quý khách, hẹn gặp lại!')}"></label>
       <label class="f span2"><span>Dòng thông tin thêm đầu hóa đơn (vd: website, fanpage)</span><input name="header" value="${esc(sh.header || '')}"></label>
-      <div class="span2 chks"><label class="chk"><input type="checkbox" name="logo" ${sh.printLogo !== false ? 'checked' : ''}> In logo cửa hàng</label><label class="chk"><input type="checkbox" name="staff" ${sh.printStaff !== false ? 'checked' : ''}> In tên thu ngân</label><label class="chk"><input type="checkbox" name="qr" ${sh.printQr !== false ? 'checked' : ''}> In mã QR chuyển khoản</label></div>
+      <div class="span2 chks"><label class="chk"><input type="checkbox" name="logo" ${sh.printLogo !== false ? 'checked' : ''}> In logo cửa hàng</label><label class="chk"><input type="checkbox" name="pdebt" ${sh.printDebt !== false ? 'checked' : ''}> In nợ cũ – đã thanh toán – còn lại (khách có tên, phiếu nhập)</label><label class="chk"><input type="checkbox" name="staff" ${sh.printStaff !== false ? 'checked' : ''}> In tên thu ngân</label><label class="chk"><input type="checkbox" name="qr" ${sh.printQr !== false ? 'checked' : ''}> In mã QR chuyển khoản</label></div>
       <div class="f span2"><span>Logo cửa hàng</span><div class="row"><label class="imgup sm">${sh.logo ? `<img src="${imgUrl(sh.logo)}" alt="">` : `<span>${icon('image')}</span>`}<input type="file" accept="image/*" id="lgf" hidden></label><span class="mute small">Ảnh vuông, nền trắng là đẹp nhất.</span></div></div>
       <div class="span2"><button type="button" class="btn ol" id="prv">${icon('print')} In thử</button></div>
       <div class="span2 prguide"><h2>Kết nối máy in</h2>
@@ -211,7 +222,7 @@ export async function pageSettings(m) {
       toast('Đã tải biểu tượng. Mở thư mục Tải về, kéo file ra màn hình chính rồi bấm đúp để mở.');
     });
     $('#prv').onclick = () => printHtml(receiptHtml({ code: 'HD000000', created_at: new Date().toISOString(), staff: S.me.username, customer_name: 'Khách lẻ', subtotal: 60000, discount: 0, total: 60000, paid: 60000, method: 'tien_mat', cod: 0, ship_fee: 0 }, [{ name: 'Hàng mẫu', qty: 2, price: 30000, discount: 0 }]), { size: $('[name=paper]').value, copies: +$('[name=copies]').value || 1 });
-    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), copies: +g('copies') || 1, docPaper: g('docpaper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
+    $('#prf').onsubmit = e => { e.preventDefault(); const f = e.target, g = n => f.elements[n].value.trim(); saveShop({ paper: g('paper'), copies: +g('copies') || 1, docPaper: g('docpaper'), footer: g('footer'), header: g('header'), logo, printLogo: f.elements.logo.checked, printDebt: f.elements.pdebt.checked, printStaff: f.elements.staff.checked, printQr: f.elements.qr.checked, bank: { bin: g('bin'), acc: g('acc'), name: g('accname').toUpperCase() } }, $('#prs')); };
   } else {
     b.innerHTML = `<div class="card">${`<div class="kvg"><div><span>Họ tên</span><b>${esc(S.me.name)}</b></div><div><span>Tên đăng nhập</span><b>${esc(S.me.username)}</b></div><div><span>Vai trò</span><b>${ROLES[S.me.role]}</b></div></div>`}</div>
       <form class="card" id="pwf"><h2>Đổi mật khẩu</h2><label class="f"><span>Mật khẩu hiện tại</span><input type="password" name="o" required autocomplete="current-password"></label>

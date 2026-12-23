@@ -3,7 +3,9 @@ import { S, $, esc, money, qtyF, dt, nameOf, printHtml, imgUrl, branchName, METH
 
 const paper = () => S.shop.docPaper || 'A4';
 // Phiếu chung: tiêu đề, mã, thông tin, bảng hàng, tổng, chữ ký
-export function printDoc({ title, code, date, meta = [], items = [], cols = [], totals = [], note = '', signs = ['Người lập phiếu'] }) {
+export function printDoc(cfg) {
+  if (cfg.docx) return import('./docx.js').then(x => x.downloadDocx(cfg, cfg.fileName));
+  const { title, code, date, meta = [], items = [], cols = [], totals = [], note = '', signs = ['Người lập phiếu'] } = cfg;
   const sh = S.shop, small = /mm$/.test(paper());
   const br = S.multi ? S.branches.find(b => b.id === S.branch) : null;
   const head = `<table style="border:0"><tr><td style="border:0;width:60%">${sh.logo && sh.printLogo !== false && !small ? `<img src="${imgUrl(sh.logo)}" alt="" style="max-height:48px;margin:0 0 4px">` : ''}<div class="b">${esc(sh.name || 'Cửa hàng')}</div>
@@ -26,10 +28,10 @@ export function addPrint(box, fn, label = 'In') {
 }
 const q = n => qtyF(n), m = n => money(n);
 
-export const printPurchase = (r, items) => printDoc({ title: 'PHIẾU NHẬP HÀNG', code: r.code, date: r.created_at,
+export const printPurchase = (r, items, o = {}) => printDoc({ ...o, title: 'PHIẾU NHẬP HÀNG', code: r.code, date: r.created_at,
   meta: [['Nhà cung cấp', esc(r.supplier_name)], ['Người nhập', esc(nameOf(r.staff))], ['Phương thức', METHODS[r.method] || '']],
   cols: [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: 'SL', n: 1, r: i => q(i.qty) }, { t: 'Đơn giá', n: 1, r: i => m(i.cost) }, { t: 'Thành tiền', n: 1, r: i => m(Math.round(i.cost * i.qty)) }], items,
-  totals: [['Tổng tiền hàng', m(r.subtotal)], r.discount ? ['Giảm giá', m(r.discount)] : null, ['Cần trả NCC', m(r.total), 1], ['Đã trả NCC', m(r.paid)], r.total - r.paid > 0 ? ['Còn nợ NCC', m(r.total - r.paid)] : null],
+  totals: [['Tổng tiền hàng', m(r.subtotal)], r.discount ? ['Giảm giá', m(r.discount)] : null, ['Cần trả NCC', m(r.total), 1], ...(r.old_debt != null ? [['Nợ cũ', m(r.old_debt)], ['Tổng cộng', m(r.old_debt + r.total), 1], ['Đã thanh toán', m(r.paid)], ['Còn lại', m(r.old_debt + r.total - r.paid), 1]] : [['Đã trả NCC', m(r.paid)], r.total - r.paid > 0 ? ['Còn nợ NCC', m(r.total - r.paid)] : null])],
   note: r.note, signs: ['Người giao hàng', 'Thủ kho', 'Người lập phiếu'] });
 
 export const printReturn = r => printDoc({ title: 'PHIẾU TRẢ HÀNG', code: r.code, date: r.created_at,
@@ -64,10 +66,10 @@ export const printService = r => printDoc({ title: 'PHIẾU MUA DỊCH VỤ', co
   cols: [{ t: 'Dịch vụ', r: i => esc(i.name) }, { t: 'Số tiền', n: 1, r: i => m(i.amount) }], items: r.items || [],
   totals: [['Tổng tiền', m(r.total), 1], ['Đã trả', m(r.paid)]], note: r.note, signs: ['Nhà cung cấp', 'Người lập phiếu'] });
 
-export const printInvoiceA4 = (inv, items) => printDoc({ title: 'HÓA ĐƠN BÁN HÀNG', code: inv.code, date: inv.created_at,
+export const printInvoiceA4 = (inv, items, o = {}) => printDoc({ ...o, title: 'HÓA ĐƠN BÁN HÀNG', code: inv.code, date: inv.created_at,
   meta: [['Khách hàng', esc(inv.customer_name)], inv.customer_phone ? ['Điện thoại', esc(inv.customer_phone)] : null, inv.delivery && inv.delivery.address ? ['Địa chỉ giao', esc(inv.delivery.address)] : null, ['Nhân viên bán', esc(nameOf(inv.staff))]],
   cols: [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) + (i.gift ? ' (tặng)' : '') + (i.serials && i.serials.length ? `<div class="s">SN: ${esc(i.serials.join(', '))}</div>` : '') }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: 'SL', n: 1, r: i => q(i.qty) }, { t: 'Đơn giá', n: 1, r: i => m(i.price - (i.discount || 0)) }, { t: 'Thành tiền', n: 1, r: i => m(Math.round((i.price - (i.discount || 0)) * i.qty)) }], items,
-  totals: [['Tổng tiền hàng', m(inv.subtotal)], inv.discount ? ['Giảm giá', m(inv.discount)] : null, inv.surcharge ? ['Thu khác', m(inv.surcharge)] : null, inv.ship_fee ? ['Phí giao hàng', m(inv.ship_fee)] : null, ['Tổng thanh toán', m(inv.total), 1], ['Khách đã trả', m(inv.paid)], inv.total - inv.paid > 0 ? ['Còn nợ', m(inv.total - inv.paid)] : null],
+  totals: [['Tổng tiền hàng', m(inv.subtotal)], inv.discount ? ['Giảm giá', m(inv.discount)] : null, inv.surcharge ? ['Thu khác', m(inv.surcharge)] : null, inv.ship_fee ? ['Phí giao hàng', m(inv.ship_fee)] : null, ['Tổng thanh toán', m(inv.total), 1], ...(inv.old_debt != null ? [['Nợ cũ', m(inv.old_debt)], ['Tổng cộng', m(inv.old_debt + inv.total), 1], ['Đã thanh toán', m(inv.paid)], ['Còn lại', m(inv.old_debt + inv.total - inv.paid - (inv.cod || 0)), 1]] : [['Khách đã trả', m(inv.paid)], inv.total - inv.paid > 0 ? ['Còn nợ', m(inv.total - inv.paid)] : null])],
   note: inv.note, signs: ['Người mua hàng', 'Người bán hàng'] });
 
 // Đối soát công nợ: rows = [{t, code, kind, inc, dec}]

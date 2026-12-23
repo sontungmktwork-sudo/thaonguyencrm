@@ -1,7 +1,7 @@
 // Hàng hóa: Danh sách hàng hóa, Thiết lập giá, Kiểm kho, Xuất hủy (+ khung soạn phiếu dùng chung)
 import {
   S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox,
-  table, picker, ensure, loadProducts, loadCats, catName, dt, exportXlsx, readXlsx, scanCode, busy, badge, stBadge, icon, moneyInputs,
+  qtyArrows, table, picker, ensure, loadProducts, loadCats, catName, dt, exportXlsx, readXlsx, scanCode, busy, badge, stBadge, icon, moneyInputs,
   norm, listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, inTime, dropBtn, imgUrl, uploadImage, loadScript, printHtml
 } from './core.js';
 import { addPrint, printCheck, printWriteoff } from './print.js';
@@ -48,13 +48,20 @@ export async function docEditor(m, cfg) {
     <div class="card dside" id="dside"></div></div></div>`;
   const plist = () => S.products.filter(p => p.active && (!cfg.filterP || cfg.filterP(p)));
   const addP = p => { if (cfg.filterP && !cfg.filterP(p)) return toast('Hàng này không theo dõi tồn kho', true); const it = D.items.find(i => i.p.id === p.id); if (it) { if (cfg.cols[0].type === 'qty') it[cfg.cols[0].k]++; } else { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); }); D.items.push(n); } drawItems(); drawSide(); setTimeout(() => { const ins = $$('#ditems input'); const idx = D.items.findIndex(i => i.p.id === p.id); const el = $$('#ditems tbody tr')[idx]; if (el) { const f = $('input', el); if (f && cfg.focusFirst) f.focus(); } }, 0); };
+  const qc = cfg.cols[0], mc = cfg.cols.find(c => c.type === 'money'), lineEdit = !!(cfg.line && mc && qc.type === 'qty' && !cfg.noLineEdit);
   const drawItems = () => {
     $('#ditems').innerHTML = D.items.length ? `<div class="tw"><table class="dt"><thead><tr><th>#</th><th>Hàng hóa</th>${cfg.cols.map(c => `<th class="n">${c.t}</th>`).join('')}${cfg.line ? '<th class="n">Thành tiền</th>' : ''}<th></th></tr></thead><tbody>
       ${D.items.map((it, k) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div>${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
-        ${cfg.cols.map(c => `<td class="n">${c.type === 'show' ? c.show(it) : `<input class="sm ${c.type === 'money' ? 'money' : ''}" data-k="${k}" data-c="${c.k}" value="${it[c.k] == null ? '' : c.type === 'money' ? money(it[c.k]) : qtyF(it[c.k])}" inputmode="${c.type === 'money' ? 'numeric' : 'decimal'}">`}</td>`).join('')}
-        ${cfg.line ? `<td class="n"><b>${money(cfg.line(it))}</b></td>` : ''}<td><button class="cx" data-x="${k}">×</button></td></tr>`).join('')}</tbody></table></div>`
+        ${cfg.cols.map(c => `<td class="n">${c.type === 'show' ? c.show(it) : `<input class="sm ${c.type === 'money' ? 'money' : 'qs'}" data-k="${k}" data-c="${c.k}" value="${it[c.k] == null ? '' : c.type === 'money' ? money(it[c.k]) : qtyF(it[c.k])}" inputmode="${c.type === 'money' ? 'numeric' : 'decimal'}">`}</td>`).join('')}
+        ${cfg.line ? `<td class="n">${lineEdit ? `<input class="sm money lt" data-k="${k}" value="${money(cfg.line(it))}" inputmode="numeric" title="Sửa thành tiền: đơn giá tự tính lại">` : `<b>${money(cfg.line(it))}</b>`}</td>` : ''}<td><button class="cx" data-x="${k}">×</button></td></tr>`).join('')}</tbody></table></div>`
       : `<div class="cempty"><p class="mute">Tìm hàng ở ô phía trên để thêm vào phiếu.</p></div>`;
-    moneyInputs($('#ditems'));
+    moneyInputs($('#ditems')); qtyArrows($('#ditems'));
+    // Sửa thành tiền → đơn giá = thành tiền ÷ số lượng
+    $$('#ditems input.lt').forEach(i => {
+      i.onfocus = () => setTimeout(() => i.select(), 0);
+      i.onchange = () => { const it = D.items[+i.dataset.k], q = +it[qc.k] || 0; if (q > 0) it[mc.k] = Math.round(parseMoney(i.value) / q); drawItems(); drawSide(); };
+      i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); i.blur(); setTimeout(() => $('#dq') && $('#dq').focus(), 0); } };
+    });
     $$('#ditems input[data-c]').forEach(i => {
       i.onfocus = () => setTimeout(() => i.select(), 0);
       i.onchange = () => { const it = D.items[+i.dataset.k], c = cfg.cols.find(x => x.k === i.dataset.c); it[c.k] = i.value.trim() === '' && c.allowEmpty ? null : c.type === 'money' ? parseMoney(i.value) : parseQty(i.value); drawItems(); drawSide(); };
@@ -74,7 +81,6 @@ export async function docEditor(m, cfg) {
   $('#dscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = S.products.find(x => x.barcode === c || x.code === c.toUpperCase()); if (p) addP(p); else toast('Không có hàng mã ' + c, true); };
   const da = $('#dall'); if (da) da.onclick = () => { plist().forEach(p => { if (!D.items.find(i => i.p.id === p.id)) { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : null; }); D.items.push(n); } }); drawItems(); drawSide(); };
   // Nhập dòng hàng từ Excel: cột "Mã hàng" (hoặc "Mã vạch"), "Số lượng", "Đơn giá" (nếu phiếu có giá)
-  const qc = cfg.cols[0], mc = cfg.cols.find(c => c.type === 'money');
   $('#dtpl').onclick = () => exportXlsx('mau-nhap-dong-hang', plist().slice(0, 3).map(p => ({ 'Mã hàng': p.code, 'Tên hàng (không bắt buộc)': p.name, [qc.t]: 1, ...(mc ? { [mc.t]: mc.def ? mc.def(p) : 0 } : {}) })));
   $('#dimp').onclick = () => $('#dimpf').click();
   $('#dimpf').onchange = async e => {

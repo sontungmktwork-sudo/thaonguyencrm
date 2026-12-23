@@ -4,7 +4,7 @@
   --ink:#1f2933;--ink2:#3e4c59;--mute:#6b7785;--line:#e1e6ec;--soft:#f3f5f8;--card:#fff;--bg:#eef1f5;
   --green:#15803d;--green-s:#e7f6ec;--red:#d32f2f;--red-s:#fdecec;--amber:#b45309;--amber-s:#fdf3e2;--blue:#0b6fd8;--blue-s:#e8f1fc;
   --r:8px;--sh:0 1px 2px rgba(16,24,40,.06);--top:48px;--menu:44px;--bnav:62px;
-  font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:12px;color:var(--ink);
+  font-family:"Times New Roman",Times,"Liberation Serif",serif;font-size:12px;color:var(--ink);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -615,3 +615,31 @@ tr.done td{background:#f4fbf6}
 }
 .top .bsw{margin-left:0;margin-right:6px}
 .bswd{left:auto;right:0}
+/* Ô số lượng có mũi tên lên/xuống */
+.qsw{position:relative;display:inline-flex;align-items:stretch;vertical-align:middle}
+.qsw>input{padding-right:20px!important}
+.qsa{position:absolute;right:1px;top:1px;bottom:1px;width:18px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:#f8fafc;border-radius:0 6px 6px 0;overflow:hidden}
+.qsa button{flex:1;border:0;background:none;padding:0;font-size:8px;line-height:1;color:var(--ink2);cursor:pointer}
+.qsa button:hover{background:var(--blue-s);color:var(--blue)}
+.qsa button+button{border-top:1px solid var(--line)}
+.cq .qsw{flex:1;min-width:0}.cq .qsw>input{width:100%}
+@media (pointer:coarse){.cq .qsa{display:none}.cq .qsw>input{padding-right:6px!important}}
+.lt{width:110px;text-align:right}
+.ct .cte{font-weight:700;color:inherit;text-decoration:underline dotted}
+
+/* Sổ nợ khách hàng / NCC */
+.debtsum{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.debtsum>div{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:8px 12px;display:flex;flex-direction:column;min-width:150px}
+.debtsum span{font-size:12px;color:var(--mute)}.debtsum b{font-size:16px}
+b.lnk{cursor:pointer;color:var(--blue)}
+.b{font-weight:700}
+
+/* Trả hàng: ô tiền chênh lệch nổi bật */
+.netbox{display:flex;justify-content:space-between;align-items:center;border-radius:10px;padding:12px 14px;margin:10px 0;font-size:15px}
+.netbox b{font-size:22px}
+.netbox.refund{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+.netbox.pay{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0}
+.totals .netbox{margin:8px 0 0}
+.qrgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:18px}
+.qrside{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px;align-self:start}
+@media (max-width:760px){.qrgrid{grid-template-columns:1fr}}

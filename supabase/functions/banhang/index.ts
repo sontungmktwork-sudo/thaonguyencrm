@@ -7,7 +7,7 @@ const DOMAIN = 'tn-banhang.app';
 const emailOf = (u: string) => `${u}@${DOMAIN}`;
 const USER_RE = /^[a-z0-9_.]{3,30}$/;
 // Quyền bán hàng (quyền con chưa đặt thì theo quyền cha – xem bh_perm_parent) + quyền Chăm sóc khách hàng (tiền tố cs_)
-const PERM_KEYS = ['ban', 'dathang', 'sua_gia', 'huy', 'tra', 'giao', 'baohanh', 'chotca', 'khach', 'khuyenmai', 'hang', 'kiemkho', 'xuathuy', 'chuyenhang', 'sanxuat', 'gia_von',
+const PERM_KEYS = ['ban', 'dathang', 'sua_gia', 'huy', 'tra', 'lichsu', 'giao', 'baohanh', 'chotca', 'khach', 'khuyenmai', 'hang', 'kiemkho', 'xuathuy', 'chuyenhang', 'sanxuat', 'gia_von',
   'nhap', 'muadichvu', 'quy', 'congno', 'baocao',
   'cs', 'cs_reply', 'cs_phone', 'cs_assign', 'cs_comment', 'cs_order', 'cs_customers', 'cs_custEdit', 'cs_custImport', 'cs_custExport', 'cs_report'];
 const SCOPES = ['all', 'free', 'mine'];
