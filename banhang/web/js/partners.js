@@ -1,5 +1,5 @@
 // Đối tác: Khách hàng, Nhà cung cấp, Đối tác giao hàng
-import { norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
+import { modalBox, norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
 import { noPerm } from './goods.js';
 import { invoiceDetail, purchaseDetail } from './trans.js';
 
@@ -53,12 +53,25 @@ export async function pagePartners(m, type) {
     }
   });
 }
-async function partnerDetail(type, r, box, after, pbs) {
+async function partnerDetail(type, r, box, after, pbs, start) {
   const isK = type === 'kh', canEdit = isK ? can('khach') : (can('nhap') || can('khach'));
-  await detailTabs(box, {
-    title: `${esc(r.name)} <span class="mute">${esc(r.code)}</span>`,
+  await detailTabs(box, { start,
+    title: `${esc(r.name)} <span class="mute">${esc(r.code)}</span><div class="cdsum"><span>Nợ: <b class="${r.debt > 0 ? 'red' : ''}">${money(r.debt || 0)}</b></span><span>${isK ? 'Tổng bán trừ trả hàng' : 'Tổng mua'}: <b>${money(isK ? r.total_spent || 0 : r.total_bought || 0)}</b></span>${isK && r.phone ? `<span>ĐT: <b>${esc(r.phone)}</b></span>` : ''}</div>`,
     tabs: [
       ['info', 'Thông tin', el => { el.innerHTML = kvGrid([[isK ? 'Mã khách hàng' : 'Mã nhà cung cấp', esc(r.code)], ['Tên', esc(r.name)], isK && ['Loại khách', r.kind === 'congty' ? 'Công ty' : 'Cá nhân'], isK && r.debt_limit != null && ['Hạn mức nợ', money(r.debt_limit)], (r.company || r.tax_code) && ['Công ty / MST', esc([r.company, r.tax_code].filter(Boolean).join(' – '))], isK && ['Ngày giao dịch cuối', r.last_tx_at ? dt(r.last_tx_at) : '—'], isK && ['Điểm hiện tại', qtyF(r.points || 0)], ['Điện thoại', esc(r.phone || '—')], ['Email', esc(r.email || '—')], ['Nhóm', esc(r.grp || '—')], isK && ['Ngày sinh', r.birthday ? dOnly(r.birthday) : '—'], isK && ['Giới tính', esc(r.gender || '—')], isK && ['Bảng giá', esc((pbs.find(b => b.id === r.pricebook_id) || {}).name || 'Bảng giá chung')], ['Địa chỉ', esc(r.address || '—')], ['Ghi chú', esc(r.note || '—')], ['Nợ hiện tại', `<span class="${r.debt > 0 ? 'red' : ''}">${money(r.debt)}</span>`], [isK ? 'Tổng bán' : 'Tổng mua', money(isK ? r.total_gross : r.total_bought)], isK && ['Tổng bán trừ trả hàng', money(r.total_spent)]]); }],
+      ...(isK ? [['einv', 'Thông tin xuất hóa đơn', el => {
+        const v = r.invoice_info || {}, ro = canEdit ? '' : ' disabled';
+        const f = (k, l, ph = '', val = v[k]) => `<label class="f"><span>${l}</span><input name="${k}" value="${esc(val || '')}" placeholder="${esc(ph)}"${ro}></label>`;
+        el.innerHTML = `<form class="fgrid" id="einf"><div class="f span2"><span>Loại khách</span><div class="row"><label class="chk"><input type="radio" name="kind" value="canhan"${r.kind !== 'congty' ? ' checked' : ''}${ro}> Cá nhân / Hộ kinh doanh</label><label class="chk"><input type="radio" name="kind" value="congty"${r.kind === 'congty' ? ' checked' : ''}${ro}> Doanh nghiệp</label></div></div>
+          ${f('buyer', 'Tên người mua', 'Nhập tên người mua')}${f('company', 'Tên đơn vị', 'Nhập tên đơn vị', r.company)}${f('tax_code', 'Mã số thuế', 'Nhập mã số thuế', r.tax_code)}${f('cccd', 'Số CMND/CCCD', 'Số CMND/CCCD người mua')}
+          ${f('passport', 'Số hộ chiếu')}${f('email', 'Email', 'email@example.com')}${f('address', 'Địa chỉ')}${f('phone', 'Số điện thoại')}${f('province', 'Tỉnh/Thành phố')}${f('ward', 'Phường/Xã')}${f('bank', 'Tên ngân hàng')}${f('acc', 'STK ngân hàng')}
+          ${canEdit ? '<div class="mfoot span2"><button class="btn pri">Lưu</button></div>' : ''}</form>`;
+        const fm = $('#einf', el); fm.onsubmit = async e => {
+          e.preventDefault(); const g = n => fm.elements[n].value.trim();
+          const info = Object.fromEntries(['buyer', 'cccd', 'passport', 'email', 'address', 'phone', 'province', 'ward', 'bank', 'acc'].map(k => [k, g(k)]));
+          try { const row = ok(await sb.from('bh_customers').update({ invoice_info: info, company: g('company'), tax_code: g('tax_code'), kind: fm.elements.kind.value }).eq('id', r.id).select().single()); Object.assign(r, row); const i = S.customers.findIndex(x => x.id === r.id); if (i >= 0) S.customers[i] = { ...S.customers[i], ...row }; toast('Đã lưu thông tin xuất hóa đơn'); } catch (er) { fail(er); }
+        };
+      }]] : []),
       ['hist', isK ? 'Lịch sử bán/trả hàng' : 'Lịch sử nhập/trả hàng', async el => {
         let rows;
         if (isK) {
@@ -102,6 +115,14 @@ async function partnerDetail(type, r, box, after, pbs) {
       const p = b('pay'); if (p) p.onclick = () => payDebt(type, r, after);
     }
   });
+}
+// Thông tin + lịch sử mua của 1 khách, mở dạng hộp thoại (từ màn hình bán hàng)
+export async function customerCard(id, start = 'info') {
+  let r = S.customers.find(c => c.id === id);
+  try { r = ok(await sb.from('bh_customers').select('*').eq('id', id).single()); } catch (e) { if (!r) return fail(e); }
+  const pbs = await sb.from('bh_pricebooks').select('id,name').then(x => x.data || []).catch(() => []);
+  const box = modalBox(esc(r.name), esc(r.code || ''));
+  partnerDetail('kh', r, box, async () => { await loadCustomers(); }, pbs, start);
 }
 export function payDebt(type, r, after) {
   const isK = type === 'kh';

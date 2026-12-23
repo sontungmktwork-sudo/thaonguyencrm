@@ -4,7 +4,7 @@
   --ink:#1f2933;--ink2:#3e4c59;--mute:#6b7785;--line:#e1e6ec;--soft:#f3f5f8;--card:#fff;--bg:#eef1f5;
   --green:#15803d;--green-s:#e7f6ec;--red:#d32f2f;--red-s:#fdecec;--amber:#b45309;--amber-s:#fdf3e2;--blue:#0b6fd8;--blue-s:#e8f1fc;
   --r:8px;--sh:0 1px 2px rgba(16,24,40,.06);--top:48px;--menu:44px;--bnav:62px;
-  font-family:"Times New Roman",Times,"Liberation Serif",serif;font-size:12px;color:var(--ink);
+  font-family:Arial,Helvetica,"Liberation Sans",sans-serif;font-size:12px;color:var(--ink);
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -246,8 +246,8 @@ body.in-pos #main{min-height:0}
 .posl{display:flex;flex-direction:column;min-height:0;padding:10px 10px 0;gap:8px}
 .pmodes-m{display:none}
 .cart{flex:1;min-height:120px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:var(--r)}
-.clh{display:grid;grid-template-columns:30px minmax(0,1fr) 130px 110px 110px 30px;gap:8px;padding:8px 12px;font-weight:700;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
-.cl{display:grid;grid-template-columns:30px minmax(0,1fr) 130px 110px 110px 30px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.clh{display:grid;grid-template-columns:30px minmax(0,1fr) 130px 110px 110px 30px 26px;gap:8px;padding:8px 12px;font-weight:700;font-size:12px;color:var(--mute);border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
+.cl{display:grid;grid-template-columns:30px minmax(0,1fr) 130px 110px 110px 30px 26px;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
 .cl:hover{background:#f8fbff}
 .cl.flash{animation:fl .7s}@keyframes fl{from{background:var(--pri-s)}}
 .cn{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -643,3 +643,23 @@ b.lnk{cursor:pointer;color:var(--blue)}
 .qrgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:18px}
 .qrside{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px;align-self:start}
 @media (max-width:760px){.qrgrid{grid-template-columns:1fr}}
+
+/* Đợt 7: menu ⋮ dòng hàng, tồn kho, ghi chú, giá gần nhất, ô tìm khách */
+.cl{position:relative}
+.cmore{border:0;background:none;width:26px;height:26px;border-radius:50%;cursor:pointer;font-size:16px;line-height:1;color:var(--ink2)}
+.cmore:hover{background:var(--soft)}
+.lmenu{position:fixed;z-index:60;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.15);padding:6px;min-width:200px;display:flex;flex-direction:column}
+.lmenu button{display:flex;gap:10px;align-items:center;border:0;background:none;padding:10px 12px;border-radius:6px;cursor:pointer;text-align:left;font-size:13px}
+.lmenu button:hover{background:var(--soft)}
+.cstk{font-size:11px;color:var(--ink2);background:#f1f5f9;border-radius:4px;padding:1px 6px;margin-left:4px;white-space:nowrap}
+.cstk.red{color:var(--red);background:#fef2f2}
+.cnote{font-size:11px;color:#b45309;font-style:italic;margin-top:2px}
+.lpw{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px}
+.lpc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;background:#f8fafc}
+.lpc span{font-size:12px;color:var(--mute)}.lpc b{font-size:20px;color:var(--blue)}.lpc small{color:var(--ink2)}.lpc .btn{align-self:flex-start;margin-top:4px}
+.pi.pia{display:flex;align-items:center;gap:8px}.pi.pia .pim{flex:1;min-width:0}
+.pact{flex:none}
+.posr .pcust{margin-bottom:8px}
+.custsel b.lnk{cursor:pointer;color:var(--blue)}
+.cdsum{display:flex;gap:14px;flex-wrap:wrap;margin:-4px 0 10px;font-size:13px}.cdsum b{font-size:14px}
+@media (max-width:760px){.cl{grid-template-areas:"n t x" "q p m"}.cmore{grid-area:m}}

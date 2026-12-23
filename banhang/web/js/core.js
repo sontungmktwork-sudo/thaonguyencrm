@@ -288,7 +288,7 @@ export function printHtml(body, { size = '80mm', copies = 1 } = {}) {
   const w = size === '80mm' ? '72mm' : size === '58mm' ? '50mm' : 'auto';
   f.contentDocument.write(`<!doctype html><html><head><meta charset="utf-8"><title>In</title><style>
     @page{size:${size === 'A4' ? 'A4' : size === 'A5' ? 'A5' : size + ' auto'};margin:${size === 'A4' || size === 'A5' ? '12mm' : '3mm'}}
-    body{font-family:'Times New Roman',Times,'Liberation Serif',serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
+    body{font-family:Arial,Helvetica,'Liberation Sans',sans-serif;font-size:${size === '58mm' ? 11 : 12.5}px;color:#000;margin:0;${w !== 'auto' ? 'width:' + w : ''}}
     h1{font-size:16px;margin:0 0 2px;text-align:center}.c{text-align:center}.r{text-align:right}.b{font-weight:700}.s{font-size:11px}
     table{width:100%;border-collapse:collapse}td,th{padding:3px 0;vertical-align:top}th{text-align:left;border-bottom:1px dashed #000}
     .line{border-top:1px dashed #000;margin:6px 0}.debtbox td{padding:2px 0}.big{font-size:15px}img{display:block;margin:6px auto;max-width:180px}
@@ -315,7 +315,7 @@ export function receiptHtml(inv, items) {
   <div class="s">Khách: ${esc(inv.customer_name)}${inv.customer_phone ? ' – ' + esc(inv.customer_phone) : ''}</div>
   ${sh.printStaff !== false ? `<div class="s">Thu ngân: ${esc(nameOf(inv.staff))}</div>` : ''}
   <table><thead><tr><th>Hàng</th><th class="r">SL</th><th class="r">Đ.giá</th><th class="r">T.tiền</th></tr></thead><tbody>
-  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}${i.serials && i.serials.length ? '<br><span class="s">SN: ' + esc(i.serials.join(', ')) + '</span>' : ''}${(() => { const pw = S.products.find(x => x.id === i.product_id); return pw && pw.warranty_months > 0 ? '<br><span class="s">Bảo hành: ' + pw.warranty_months + ' tháng</span>' : ''; })()}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
+  ${items.map(i => `<tr><td colspan="4">${esc(i.name)}${i.gift ? ' (tặng)' : ''}${i.unit && i.rate > 1 ? ' – ' + esc(i.unit) : ''}${i.serials && i.serials.length ? '<br><span class="s">SN: ' + esc(i.serials.join(', ')) + '</span>' : ''}${i.note ? '<br><span class="s"><i>Ghi chú: ' + esc(i.note) + '</i></span>' : ''}${(() => { const pw = S.products.find(x => x.id === i.product_id); return pw && pw.warranty_months > 0 ? '<br><span class="s">Bảo hành: ' + pw.warranty_months + ' tháng</span>' : ''; })()}</td></tr><tr><td></td><td class="r">${qtyF(i.qty)}</td><td class="r">${money(i.price - (i.discount || 0))}</td><td class="r">${money((i.price - (i.discount || 0)) * i.qty)}</td></tr>`).join('')}
   </tbody></table><div class="line"></div>
   <table><tr><td>Tổng tiền hàng</td><td class="r">${money(inv.subtotal)}</td></tr>
   ${inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0) > 0 ? `<tr><td>Giảm giá</td><td class="r">-${money(inv.discount - (inv.promo_discount || 0) - (inv.voucher_discount || 0) - (inv.points_discount || 0))}</td></tr>` : ''}
@@ -377,11 +377,11 @@ export function picker(input, opts) {
   const render = () => {
     const q = input.value; items = opts.list().filter(r => match(q, opts.text(r), opts.keys ? opts.keys(r) : '')).slice(0, opts.max || 30);
     idx = 0;
-    box.innerHTML = items.length ? items.map((r, i) => `<div class="pi${i === 0 ? ' on' : ''}" data-i="${i}"><div>${opts.html ? opts.html(r) : esc(opts.text(r))}</div>${opts.sub ? `<div class="mute small">${opts.sub(r)}</div>` : ''}</div>`).join('')
+    box.innerHTML = items.length ? items.map((r, i) => `<div class="pi${i === 0 ? ' on' : ''}${opts.action ? ' pia' : ''}" data-i="${i}"><div class="pim"><div>${opts.html ? opts.html(r) : esc(opts.text(r))}</div>${opts.sub ? `<div class="mute small">${opts.sub(r)}</div>` : ''}</div>${opts.action ? `<button type="button" class="btn sm ol pact" tabindex="-1">${opts.action.label}</button>` : ''}</div>`).join('')
       : `<div class="pi mute">${opts.emptyText || 'Không tìm thấy'}</div>`;
     if (opts.extra) box.insertAdjacentHTML('beforeend', `<div class="pi pextra">${opts.extra}</div>`);
     box.hidden = false;
-    $$('.pi[data-i]', box).forEach(el => el.onmousedown = e => { e.preventDefault(); pick(items[+el.dataset.i]); });
+    $$('.pi[data-i]', box).forEach(el => el.onmousedown = e => { e.preventDefault(); if (opts.action && e.target.closest('.pact')) { box.hidden = true; opts.action.fn(items[+el.dataset.i]); return; } pick(items[+el.dataset.i]); });
     const ex = $('.pextra', box); if (ex) ex.onmousedown = e => { e.preventDefault(); box.hidden = true; opts.onExtra(input.value); };
   };
   const pick = r => { box.hidden = true; opts.onPick(r); };
@@ -569,12 +569,12 @@ export function dropBtn(btn, items) {
 
 // Khung chi tiết trong dòng mở rộng: tab + nút thao tác
 // tabs: [[key, label, async (el) => void]], actions: html, bind(panel)
-export async function detailTabs(box, { title = '', tabs, actions = '', bind }) {
+export async function detailTabs(box, { title = '', tabs, actions = '', bind, start }) {
   box.innerHTML = `${title ? `<div class="dtitle">${title}</div>` : ''}<div class="tabs sm">${tabs.map(([k, l], i) => `<button class="tab${i ? '' : ' on'}" data-t="${k}">${l}</button>`).join('')}</div><div class="dbody"></div>${actions ? `<div class="dact">${actions}</div>` : ''}`;
   const body = $('.dbody', box);
   const show = async k => { $$('.tabs .tab', box).forEach(t => t.classList.toggle('on', t.dataset.t === k)); body.innerHTML = '<div class="center"><div class="spin"></div></div>'; const t = tabs.find(x => x[0] === k); try { await t[2](body); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; } };
   $$('.tabs .tab', box).forEach(t => t.onclick = () => show(t.dataset.t));
-  await show(tabs[0][0]);
+  await show(start && tabs.some(t => t[0] === start) ? start : tabs[0][0]);
   if (bind) bind(box);
 }
 // Mở chi tiết trong hộp thoại (khi xem từ trang khác)
