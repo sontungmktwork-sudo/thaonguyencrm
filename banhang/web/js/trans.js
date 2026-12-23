@@ -3,7 +3,8 @@ import {
   S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox,
   table, picker, ensure, loadProducts, loadCustomers, loadSuppliers, dt, exportXlsx, printHtml, receiptHtml, busy, badge, stBadge, icon,
   listPage, detailTabs, kvGrid, modalBox, TIME_FILTER, startOf, endOf, DST, OST, match, inTime, methodName,
-  qtyArrows, withOldDebt, moneyInputs
+  qtyArrows, withOldDebt, moneyInputs, isAdmin
+, qrUrl
 } from './core.js';
 import { addPrint, printReturn, printPurchaseReturn, printPurchase, printInvoiceA4 } from './print.js';
 import { docEditor, noPerm, pickSerials } from './goods.js';
@@ -49,7 +50,9 @@ export async function invoiceDetail(id, box, after) {
   if (!window.__pbs) window.__pbs = await sb.from('bh_pricebooks').select('id,name').then(x => x.data || []).catch(() => []);
   const inv = ok(await sb.from('bh_invoices').select('*').eq('id', id).single());
   const items = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', id).order('id'));
-  const dl = inv.delivery || null, owe = inv.total - inv.paid - (inv.cod_collected ? 0 : inv.cod);
+  const dl = inv.delivery || null, owe = inv.total - inv.paid - (inv.cod_collected ? 0 : inv.cod || 0);
+  const canEd = inv.status === 'done' && (isAdmin() || can('huy'));
+  const localDT = v => { const d = new Date(v), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
   await detailTabs(box, {
     title: `${esc(inv.code)} ${stBadge(inv.status)}`,
     tabs: [
@@ -58,7 +61,7 @@ export async function invoiceDetail(id, box, after) {
         const pbName = inv.pricebook_id ? ((window.__pbs || []).find(b => b.id === inv.pricebook_id) || {}).name || 'Bảng giá riêng' : 'Bảng giá chung';
         const brName = S.multi ? ((S.branches || []).find(b => b.id === inv.branch_id) || {}).name || '' : '';
         el.innerHTML = `<div class="ivh"><div class="ivt">${cu ? `<b class="lnk ivcu" title="Xem khách hàng">${esc((cu.code ? cu.code + ' - ' : '') + inv.customer_name)} ↗</b>` : `<b>${esc(inv.customer_name || 'Khách lẻ')}</b>`}<span class="ivcode">${esc(inv.code)}</span>${stBadge(inv.status)}<span class="grow"></span>${brName ? `<span class="mute">${esc(brName)}</span>` : ''}</div>
-          <div class="ivm"><div><span>Người tạo:</span><b>${esc(nameOf(inv.staff))}</b></div><div><span>Người bán:</span><b>${esc(nameOf(inv.staff))}</b></div><div><span>Ngày bán:</span><b>${dt(inv.created_at)}</b></div>
+          <div class="ivm"><div><span>Người tạo:</span><b>${esc(nameOf(inv.staff))}</b></div><div><span>Người bán:</span>${canEd ? `<select id="ivst" class="sm">${S.staff.filter(x => x.active || x.username === inv.staff).map(x => `<option value="${esc(x.username)}"${x.username === inv.staff ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : `<b>${esc(nameOf(inv.staff))}</b>`}</div><div><span>Ngày bán:</span>${canEd ? `<input type="datetime-local" id="ivat" class="sm" value="${localDT(inv.created_at)}">` : `<b>${dt(inv.created_at)}</b>`}</div>
             <div><span>Kênh bán:</span><b>${inv.order_id ? 'Từ đặt hàng' : dl ? 'Bán giao hàng' : 'Bán trực tiếp'}</b></div><div><span>Bảng giá:</span><b>${esc(pbName)}</b></div><div><span>Phương thức:</span><b>${methodName(inv.method)}</b></div>
             ${dl ? `<div><span>Người nhận:</span><b>${esc([dl.receiver, dl.phone].filter(Boolean).join(' – ') || '—')}</b></div><div><span>Địa chỉ giao:</span><b>${esc(dl.address || '—')}</b></div><div><span>Trạng thái giao:</span><b>${esc((DST[inv.delivery_status] || [''])[0])}</b></div>` : ''}</div></div>`
           + table(items, [{ t: 'Mã hàng', r: i => esc(i.code || '') }, { t: 'Tên hàng', r: i => esc(i.name) + (i.gift ? ' <span class="bdg green">Tặng</span>' : '') + (i.unit && i.rate > 1 ? ` <span class="mute small">(${esc(i.unit)})</span>` : '') + (i.serials && i.serials.length ? `<div class="mute small">Serial: ${esc(i.serials.join(', '))}</div>` : '') }, { t: 'Số lượng', n: 1, r: i => qtyF(i.qty) + (i.returned_qty ? `<div class="amber small">đã trả ${qtyF(i.returned_qty)}</div>` : '') }, { t: 'Đơn giá', n: 1, r: i => money(i.price) }, { t: 'Giảm giá', n: 1, r: i => money(i.discount) }, { t: 'Giá bán', n: 1, r: i => money(i.price - i.discount) }, { t: 'Thành tiền', n: 1, r: i => money((i.price - i.discount) * i.qty) }]).html
@@ -67,7 +70,7 @@ export async function invoiceDetail(id, box, after) {
             ${(inv.surcharges || []).map(x => `<div><span>${esc(x.name)}</span><b>${money(x.amount)}</b></div>`).join('')}${inv.ship_fee ? `<div><span>Phí giao hàng</span><b>${money(inv.ship_fee)}</b></div>` : ''}
             <div class="big"><span>Khách cần trả</span><b>${money(inv.total)}</b></div><div><span>Khách đã trả</span><b>${money(inv.paid)}</b></div>${(inv.payments || []).length > 1 ? inv.payments.map(x => `<div class="mute"><span>· ${METHODS[x.method] || x.method}</span><b>${money(x.amount)}</b></div>`).join('') : ''}${inv.points_earned ? `<div class="mute"><span>Điểm tích lũy</span><b>+${qtyF(inv.points_earned)}</b></div>` : ''}${inv.cod && !inv.cod_collected ? `<div class="amber"><span>Thu hộ (COD) chưa nhận</span><b>${money(inv.cod)}</b></div>` : ''}
             ${owe > 0 && inv.status === 'done' ? `<div class="red"><span>Còn nợ</span><b>${money(owe)}</b></div>` : ''}${inv.returned ? `<div class="amber"><span>Đã trả hàng</span><b>${money(inv.returned)}</b></div>` : ''}${can('gia_von') ? `<div class="mute"><span>Lợi nhuận gộp</span><b>${money(inv.total - inv.ship_fee - inv.cost_total)}</b></div>` : ''}</div>`;
-        const tt = $('.totals', el); if (tt) { const w = document.createElement('div'); w.className = 'ivfoot'; tt.parentNode.insertBefore(w, tt); w.innerHTML = `<div class="ivnote">${inv.note ? esc(inv.note) : '<span class="mute">Ghi chú…</span>'}</div>`; w.appendChild(tt); }
+        const tt = $('.totals', el); if (tt) { const w = document.createElement('div'); w.className = 'ivfoot'; tt.parentNode.insertBefore(w, tt); w.innerHTML = canEd ? `<textarea class="ivnote" id="ivnote" placeholder="Ghi chú…" maxlength="1000">${esc(inv.note || '')}</textarea>` : `<div class="ivnote">${inv.note ? esc(inv.note) : '<span class="mute">Ghi chú…</span>'}</div>`; w.appendChild(tt); }
         const cl = $('.ivcu', el); if (cl) cl.onclick = () => import('./partners.js').then(x => x.customerCard(inv.customer_id, 'info'));
       }],
       ['pay', 'Lịch sử thanh toán', async el => {
@@ -75,13 +78,21 @@ export async function invoiceDetail(id, box, after) {
         el.innerHTML = table(c, [{ t: 'Mã phiếu', r: x => `<b>${esc(x.code)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }, { t: 'Phương thức', r: x => METHODS[x.method] || '' }, { t: 'Nội dung', r: x => esc(x.category) }, { t: 'Tiền', n: 1, r: x => `<span class="${x.kind === 'thu' ? 'green' : 'red'}">${money(x.amount)}</span>` }, { t: '', r: x => x.status === 'done' ? '' : badge('Đã hủy', 'red') }], { empty: 'Chưa có phiếu thanh toán' }).html;
       }]
     ],
-    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button><button class="btn" data-a="docx">${icon('download')} File Word</button>${can('ban') ? '<button class="btn" data-a="copy">Sao chép</button>' : ''}${inv.status === 'done' && can('tra') ? '<button class="btn" data-a="ret">Trả hàng</button>' : ''}${inv.status === 'done' && can('huy') && !inv.returned ? '<button class="btn danger ghost" data-a="cancel">Hủy hóa đơn</button>' : ''}`,
+    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button><button class="btn" data-a="docx">${icon('download')} File Word</button>${can('ban') ? '<button class="btn" data-a="copy">Sao chép</button>' : ''}${canEd && can('ban') && !inv.returned ? '<button class="btn pri" data-a="edit">✎ Chỉnh sửa</button>' : ''}${canEd ? '<button class="btn" data-a="save">💾 Lưu</button>' : ''}<button class="btn" data-a="qr">${icon('qr')} Tạo QR</button>${inv.status === 'done' && can('tra') ? '<button class="btn" data-a="ret">Trả hàng</button>' : ''}${inv.status === 'done' && can('huy') && !inv.returned ? '<button class="btn danger ghost" data-a="cancel">Hủy hóa đơn</button>' : ''}`,
     bind: el => {
       const b = a => $(`.dact [data-a=${a}]`, el);
       const full = async () => { const cu = S.customers.find(x => x.id === inv.customer_id); return withOldDebt({ ...inv, customer_phone: cu ? cu.phone : '' }, 'kh'); };
       b('a4').onclick = async () => printInvoiceA4(await full(), items);
       b('docx').onclick = async () => { try { await printInvoiceA4(await full(), items, { docx: true, fileName: 'Hoa-don-' + inv.code }); } catch (e) { fail(e); } };
       const cp = b('copy'); if (cp) cp.onclick = () => copyInvoice(inv, items);
+      const ed = b('edit'); if (ed) ed.onclick = () => copyInvoice(inv, items, true);
+      const sv = b('save'); if (sv) sv.onclick = async () => {
+        const st = $('#ivst', el), at = $('#ivat', el), nt = $('#ivnote', el);
+        busy(sv, true);
+        try { await rpc('bh_invoice_update', { p_id: inv.id, p: { staff: st ? st.value : inv.staff, created_at: at && at.value ? new Date(at.value).toISOString() : inv.created_at, note: nt ? nt.value.trim() : inv.note } }); toast('Đã lưu hóa đơn ' + inv.code); after && after(); } catch (e) { fail(e); }
+        busy(sv, false);
+      };
+      b('qr').onclick = () => invoiceQr(inv, owe);
       b('print').onclick = async () => printHtml(receiptHtml(await full(), items), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 });
       const c = b('cancel'); if (c) c.onclick = async () => {
         if (!await confirmBox(`Hủy hóa đơn <b>${esc(inv.code)}</b>? Hàng được cộng lại vào kho, các phiếu thu và công nợ của hóa đơn bị hủy theo.`, 'Hủy hóa đơn')) return;
@@ -93,12 +104,29 @@ export async function invoiceDetail(id, box, after) {
 }
 const closeIfModal = el => { if (el.closest('.modal')) closeModal(); };
 // Sao chép hóa đơn: mở màn hình bán hàng với đúng khách, hàng, số lượng, giá như hóa đơn cũ
-function copyInvoice(inv, items) {
-  const L = items.filter(i => i.product_id && !i.gift).map(i => ({ product_id: i.product_id, qty: +i.qty, price: +i.price, discount: +(i.discount || 0), unit_id: i.unit_id || null, unit: i.unit, rate: +(i.rate || 1) }));
+function copyInvoice(inv, items, edit = false) {
+  const L = items.filter(i => i.product_id && !i.gift).map(i => ({ product_id: i.product_id, qty: +i.qty, price: +i.price, discount: +(i.discount || 0), unit_id: i.unit_id || null, unit: i.unit, rate: +(i.rate || 1), note: i.note || '' }));
   if (!L.length) return toast('Hóa đơn không có hàng để sao chép', true);
-  sessionStorage.setItem('tnbh-pos-pre', JSON.stringify({ customer: inv.customer_id || null, note: 'Sao chép từ ' + inv.code, items: L }));
-  if (document.querySelector('.modal')) closeModal();
-  location.hash = '#/banhang'; toast('Đã sao chép ' + inv.code + ' sang đơn mới');
+  // Chỉnh sửa: mở hóa đơn ở màn hình bán hàng; khi thanh toán, hóa đơn cũ tự hủy và lập hóa đơn mới
+  sessionStorage.setItem('tnbh-pos-pre', JSON.stringify({ customer: inv.customer_id || null, note: edit ? (inv.note || '') : 'Sao chép từ ' + inv.code, items: L, ...(edit ? { replace: { id: inv.id, code: inv.code, paid: inv.paid } } : {}) }));
+  while (document.querySelector('.modal')) closeModal();
+  location.hash = '#/banhang'; toast(edit ? 'Đang sửa ' + inv.code + ' – sửa hàng rồi bấm Thanh toán để lưu' : 'Đã sao chép ' + inv.code + ' sang đơn mới', 5000);
+}
+// Mã QR chuyển khoản cho hóa đơn (số tiền còn phải trả, nội dung = mã hóa đơn)
+function invoiceQr(inv, owe) {
+  const b = S.shop.bank || {};
+  if (!b.bin || !b.acc) return toast('Chưa cài tài khoản ngân hàng: vào Thiết lập → Mẫu in & thanh toán để nhập.', true);
+  const amt0 = owe > 0 ? owe : inv.total;
+  const sh = openModal(`${modalHead('Mã QR chuyển khoản', esc(inv.code) + ' · ' + esc(inv.customer_name || 'Khách lẻ'))}<div class="qrbox">
+    <img id="qimg" alt="Mã QR" src="${qrUrl(amt0, inv.code)}"><div class="qrinfo"><div><span>Ngân hàng</span><b id="qbank">${esc(b.bin)}</b></div><div><span>Số tài khoản</span><b>${esc(b.acc)}</b></div><div><span>Chủ tài khoản</span><b>${esc(b.name || '')}</b></div>
+    <label class="f"><span>Số tiền</span><input class="money" id="qamt" value="${money(amt0)}"></label><div><span>Nội dung</span><b>${esc(inv.code)}</b></div>
+    <p class="mute small">${owe > 0 ? 'Mặc định là số tiền khách còn nợ của hóa đơn.' : 'Hóa đơn đã thanh toán đủ, mặc định là tổng hóa đơn.'} Khách quét bằng ứng dụng ngân hàng.</p></div></div>
+    <div class="mfoot"><button class="btn" data-close>Đóng</button><button class="btn pri" id="qprint">${icon('print')} In mã QR</button></div>`, { wide: true });
+  moneyInputs(sh);
+  import('./report.js').then(x => { const n = (x.BANKS.find(k => k[0] === b.bin) || [])[1]; if (n && $('#qbank', sh)) $('#qbank', sh).textContent = n; }).catch(() => {});
+  const amt = () => parseMoney($('#qamt', sh).value);
+  $('#qamt', sh).onchange = () => { $('#qimg', sh).src = qrUrl(amt(), inv.code); };
+  $('#qprint', sh).onclick = () => printHtml(`<h1>${esc(S.shop.name || '')}</h1><div class="c b">QUÉT MÃ ĐỂ THANH TOÁN</div><div class="c s">${esc(inv.code)}</div><img src="${qrUrl(amt(), inv.code)}" style="max-width:220px"><div class="c b big">${money(amt())} đ</div><div class="c s">${esc(b.acc)} – ${esc(b.name || '')}</div>`, { size: S.shop.paper || '80mm' });
 }
 function returnForm(inv, items, after) {
   const left = items.filter(i => i.qty - i.returned_qty > 0);

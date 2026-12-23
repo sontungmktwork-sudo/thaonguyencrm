@@ -85,9 +85,10 @@ export async function renderPOS(main) {
     const pre = JSON.parse(sessionStorage.getItem('tnbh-pos-pre') || 'null'); sessionStorage.removeItem('tnbh-pos-pre');
     if (pre) {
       const t = newTab('hd', nextName('hd')); t.customer = pre.customer || null; t.note = pre.note || '';
+      if (pre.replace) { t.replace = pre.replace; t.name = 'Sửa ' + pre.replace.code; t.paid = pre.replace.paid != null ? +pre.replace.paid : null; }
       if (pre.address) { t.mode = 'giao'; Object.assign(t.delivery, { receiver: pre.receiver || '', phone: pre.phone || '', address: pre.address }); }
       // Sao chép hóa đơn: đưa lại hàng, số lượng, giá cũ (hàng có Serial phải chọn lại mã)
-      (pre.items || []).forEach(x => { const p = S.products.find(y => y.id === x.product_id); if (!p || !p.active) return; t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: x.unit || p.unit, unit_id: x.unit_id || null, rate: x.rate || 1, price: x.price, discount: x.discount || 0, qty: p.track_serial ? 0 : x.qty, ...(p.track_serial ? { serials: [] } : {}) }); });
+      (pre.items || []).forEach(x => { const p = S.products.find(y => y.id === x.product_id); if (!p || !p.active) return; t.items.push({ product_id: p.id, name: p.name, code: p.code, unit: x.unit || p.unit, unit_id: x.unit_id || null, rate: x.rate || 1, price: x.price, discount: x.discount || 0, qty: p.track_serial ? 0 : x.qty, note: x.note || '', ...(p.track_serial ? { serials: [] } : {}) }); });
       P.tabs.push(t); P.cur = P.tabs.length - 1; save();
     }
   } catch (e) { /* bỏ qua */ }
@@ -190,9 +191,10 @@ function drawModes() {
 }
 function drawCart() {
   const t = T(), el = $('#cart'), edit = can('sua_gia');
-  if (!t.items.length) el.innerHTML = `<div class="cempty">${icon('cart')}<p><b>Chưa có hàng trong ${t.type === 'dh' ? 'phiếu đặt' : 'đơn'}</b><br><span class="mute">Tìm hàng ở ô phía trên (F3), quét mã vạch${t.mode === 'thuong' ? ' hoặc chọn hàng bên cạnh' : ''}.</span></p></div>`;
+  const rb = t.replace ? `<div class="repbar">✎ Đang sửa hóa đơn <b>${esc(t.replace.code)}</b> – bấm Thanh toán để lưu (hóa đơn cũ sẽ tự hủy, lập hóa đơn mới). <button class="lnk" id="repx">Bỏ sửa</button></div>` : '';
+  if (!t.items.length) el.innerHTML = rb + `<div class="cempty">${icon('cart')}<p><b>Chưa có hàng trong ${t.type === 'dh' ? 'phiếu đặt' : 'đơn'}</b><br><span class="mute">Tìm hàng ở ô phía trên (F3), quét mã vạch${t.mode === 'thuong' ? ' hoặc chọn hàng bên cạnh' : ''}.</span></p></div>`;
   else {
-    el.innerHTML = `<div class="clh"><span>#</span><span>Mã hàng · Tên hàng</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span><span></span></div>` + t.items.map((i, k) => {
+    el.innerHTML = rb + `<div class="clh"><span>#</span><span>Mã hàng · Tên hàng</span><span>Số lượng</span><span>Đơn giá</span><span>Thành tiền</span><span></span></div>` + t.items.map((i, k) => {
       const p = S.products.find(x => x.id === i.product_id) || {};
       const low = p.track_stock && p.kind === 'hang' && p.stock < i.qty * (i.rate || 1) && t.type === 'hd';
       return `<div class="cl" data-k="${k}"><span class="ci mute">${k + 1}</span>
@@ -217,6 +219,7 @@ function drawCart() {
     });
   }
   qtyArrows(el, { min: 0 });
+  const rx = $('#repx', el); if (rx) rx.onclick = () => { delete t.replace; t.name = t.name.replace(/^Sửa /, 'Hóa đơn '); save(); drawCart(); drawTabs(); };
   const gl = $('#pgridL'); gl.innerHTML = ''; if (t.mode === 'thuong' && isPhone()) drawGrid(gl);
 }
 // Menu ⋮ của 1 dòng hàng
@@ -454,7 +457,7 @@ async function pay() {
       if (!t.client_ref) { t.client_ref = newRef(); save(); }
       const payload = { client_ref: t.client_ref, items, customer_id: t.customer, discount: c.disc, paid: Math.min(c.paid, c.need), method: t.method, note: t.note || '', order_id: t.order_id, pricebook_id: t.pricebook, delivery,
         use_promo: t.use_promo !== false, voucher: t.voucher || '', points_used: c.pts || 0, surcharges: t.surcharges || [], payments: t.payments ? t.payments.filter(x => x.amount > 0) : null };
-      try { r = await rpc('bh_checkout', { p: payload }); }
+      try { r = t.replace ? await rpc('bh_invoice_replace', { p_old: t.replace.id, p: payload }) : await rpc('bh_checkout', { p: payload }); if (t.replace) toast(`Đã sửa ${t.replace.code} → hóa đơn mới ${r.code}`, 6000); }
       catch (e) {
         if (!isNetErr(e)) throw e;
         const cu = S.customers.find(x => x.id === t.customer);

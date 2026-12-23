@@ -690,3 +690,11 @@ body.solo .pos{height:100vh;height:100dvh}
 .ivfoot .totals{margin:0}
 @media (max-width:760px){.ivm{grid-template-columns:1fr}.ivfoot{grid-template-columns:1fr}}
 .dact [data-a=cancel]{order:-3}.dact [data-a=copy]{order:-2}.dact [data-a=docx]{order:-1;margin-right:auto}
+
+.repbar{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;margin:8px;font-size:13px}
+textarea.ivnote{width:100%;resize:vertical;font:inherit}
+.ivm select.sm,.ivm input.sm{height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;min-width:0;max-width:220px}
+.qrbox{display:grid;grid-template-columns:260px minmax(0,1fr);gap:20px;align-items:start}
+.qrbox img{width:260px;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+.qrinfo{display:flex;flex-direction:column;gap:8px}.qrinfo>div{display:flex;justify-content:space-between;gap:10px}.qrinfo span{color:var(--ink2)}
+@media (max-width:760px){.qrbox{grid-template-columns:1fr}.qrbox img{margin:auto}}
