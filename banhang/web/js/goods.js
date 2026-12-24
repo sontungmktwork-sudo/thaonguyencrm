@@ -566,39 +566,75 @@ async function checkEditor(m, draftId) {
 }
 
 // ======================= XUẤT HỦY =======================
-const XH = {}, XNB = {};
+const XH = {}, XNB = {}, XPRE = {};
+const WST = { draft: ['Phiếu tạm', 'amber'], done: ['Hoàn thành', 'green'], cancelled: ['Đã hủy', 'red'] };
+const wBadge = s => badge(...(WST[s] || WST.done));
 export async function pageWriteoffs(m, qs, kind = 'huy') {
   if (!can('xuathuy')) return noPerm(m);
   const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy';
-  if (qs.get('new')) return writeoffEditor(m, kind);
-  const gv = can('gia_von');
+  if (qs.get('new') || qs.get('draft')) return writeoffEditor(m, kind, qs.get('draft'));
+  await ensure('p');
+  const gv = can('gia_von'), stt = nb ? 'Số lượng xuất' : 'Số lượng hủy', vt = nb ? 'Giá trị xuất' : 'Giá trị hủy';
   listPage(m, { branch: true,
-    title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy', key: 'xh' + kind, state: nb ? XNB : XH, placeholder: 'Theo mã phiếu, lý do',
-    filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['done'], server: false, options: [['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] }],
-    actions: `<a class="btn ol" href="${route}?new=1">+ ${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'}</a>`,
-    load: async st => ok(await sb.from('bh_writeoffs').select('*').eq('kind', kind).gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000)),
-    keys: w => [w.code, w.reason, w.note], filter: (rows, st) => rows.filter(r => st.st.includes(r.status)),
-    cols: () => [{ t: nb ? 'Mã phiếu' : 'Mã xuất hủy', r: w => `<b>${esc(w.code)}</b>` }, { t: 'Thời gian', r: w => dt(w.created_at) }, { t: 'Lý do', r: w => esc(w.reason) }, { t: nb ? 'Số lượng xuất' : 'Số lượng hủy', n: 1, r: w => qtyF(w.items.reduce((s, i) => s + +i.qty, 0)) }, ...(gv ? [{ t: nb ? 'Giá trị xuất' : 'Giá trị hủy', n: 1, r: w => money(w.total_cost) }] : []), { t: 'Người tạo', r: w => esc(nameOf(w.staff)) }, { t: 'Trạng thái', r: w => stBadge(w.status) }],
+    title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy', key: 'xh' + kind, state: nb ? XNB : XH, placeholder: 'Theo mã phiếu, lý do, ghi chú',
+    filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['draft', 'done'], server: false, options: [['draft', 'Phiếu tạm'], ['done', 'Hoàn thành'], ['cancelled', 'Đã hủy']] },
+      { k: 'by', t: 'Người tạo', type: 'select', def: '', server: false, options: [['', 'Tất cả'], ...S.staff.map(x => [x.username, x.name])] }],
+    actions: `<a class="btn pri" href="${route}?new=1">+ ${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'}</a><button class="btn ol" id="wxf">${icon('download')} Xuất file</button>`,
+    load: async st => {
+      const [a, d] = await Promise.all([sb.from('bh_writeoffs').select('*').eq('kind', kind).gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(1000).then(ok), sb.from('bh_drafts').select('*').eq('kind', kind).order('updated_at', { ascending: false }).limit(300).then(ok)]);
+      return [...d.map(x => ({ id: 'd' + x.id, draft: x, code: x.code, created_at: x.updated_at, staff: x.staff, branch_id: x.branch_id, reason: (x.data || {}).reason || '', note: (x.data || {}).note || '', items: ((x.data || {}).items || []).map(i => ({ ...i, cost: (S.products.find(p => p.id === i.product_id) || {}).cost || 0 })), status: 'draft' })), ...a].map(w => ({ ...w, total_cost: w.total_cost != null ? w.total_cost : w.items.reduce((s, i) => s + Math.round(i.cost * i.qty), 0) }));
+    },
+    keys: w => [w.code, w.reason, w.note, ...(w.items || []).map(i => (i.name || '') + ' ' + (i.code || ''))], filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (!st.by || r.staff === st.by)),
+    cols: () => [{ t: nb ? 'Mã phiếu' : 'Mã xuất hủy', r: w => `<b>${esc(w.code)}</b>` }, { t: 'Thời gian', r: w => dt(w.created_at) }, { t: 'Lý do', r: w => esc(w.reason) }, { t: stt, n: 1, r: w => qtyF(w.items.reduce((s, i) => s + +i.qty, 0)) }, ...(gv ? [{ t: vt, n: 1, r: w => money(w.total_cost) }] : []), { t: 'Ghi chú', hide: 1, r: w => esc(w.note || '') }, { t: 'Người tạo', r: w => esc(nameOf(w.staff)) }, { t: 'Trạng thái', r: w => wBadge(w.status) }],
+    foot: l => { const d = l.filter(r => r.status === 'done'); return ['', '', '', qtyF(d.reduce((s, w) => s + w.items.reduce((a, i) => a + +i.qty, 0), 0)), ...(gv ? [money(d.reduce((s, w) => s + w.total_cost, 0))] : []), '', '', '']; },
     empty: nb ? 'Ghi lại hàng lấy ra dùng trong cửa hàng (pha chế thử, dùng cho nhân viên…). Tồn kho sẽ bị trừ.' : 'Chưa có phiếu xuất hủy',
     detail: (w, box, reload) => {
-      setTimeout(() => addPrint(box, () => printWriteoff(w, nb)), 0);
-      box.innerHTML = `<div class="dtitle">${esc(w.code)} <span class="mute">${dt(w.created_at)} · ${esc(nameOf(w.staff))}</span></div>${table(w.items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', k: 'name' }, { t: 'SL hủy', n: 1, r: i => qtyF(i.qty) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: i => money(i.cost) }, { t: 'Giá trị hủy', n: 1, r: i => money(i.cost * i.qty) }] : [])]).html}
-        ${w.note ? `<p class="note">${esc(w.note)}</p>` : ''}${w.status === 'done' ? '<div class="dact"><button class="btn danger ghost" id="wx">Hủy phiếu</button></div>' : ''}`;
-      const x = $('#wx', box); if (x) x.onclick = async () => { if (!await confirmBox(`Hủy phiếu <b>${esc(w.code)}</b>? Hàng sẽ được cộng lại vào kho.`, 'Hủy phiếu')) return; try { await rpc('bh_cancel_writeoff', { p_id: w.id }); toast('Đã hủy ' + w.code); loadProducts(); reload(); } catch (e) { fail(e); } };
-    }
+      const draft = w.status === 'draft';
+      const items = draft ? w.items.map(i => { const p = S.products.find(x => x.id === i.product_id) || {}; return { ...i, code: p.code || '', name: p.name || '(hàng đã xóa)', unit: p.unit || '' }; }) : w.items;
+      box.innerHTML = `<div class="dtitle">${esc(w.code)} ${wBadge(w.status)}</div>${kvGrid([[nb ? 'Mã phiếu' : 'Mã xuất hủy', esc(w.code)], [draft ? 'Cập nhật' : 'Thời gian', dt(w.created_at)], ['Người tạo', esc(nameOf(w.staff))], ['Lý do', esc(w.reason || '—')], ['Ghi chú', esc(w.note || '—')]])}
+        ${table(items, [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', r: i => esc(i.name) + (i.note ? `<div class="mute small">${esc(i.note)}</div>` : '') }, { t: 'ĐVT', r: i => esc(i.unit || '') }, { t: nb ? 'SL xuất' : 'SL hủy', n: 1, r: i => qtyF(i.qty) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: i => money(i.cost) }, { t: vt, n: 1, r: i => money(Math.round(i.cost * i.qty)) }] : [])]).html}
+        <div class="totals"><div><span>Tổng ${nb ? 'SL xuất' : 'SL hủy'}</span><b>${qtyF(items.reduce((s, i) => s + +i.qty, 0))}</b></div>${gv ? `<div class="big"><span>Tổng ${vt.toLowerCase()}</span><b>${money(w.total_cost)}</b></div>` : ''}</div>
+        <div class="dact">${draft ? '<button class="btn pri" id="wop">✎ Mở phiếu</button><button class="btn danger ghost" id="wdel">Xóa phiếu tạm</button>'
+          : `<button class="btn" id="wpr">${icon('print')} In</button><button class="btn" id="wxf1">${icon('download')} Xuất file</button><button class="btn" id="wcp">Sao chép</button>${w.status === 'done' ? '<button class="btn danger ghost" id="wx">Hủy phiếu</button>' : ''}`}</div>`;
+      const on = (id, fn) => { const b = $(id, box); if (b) b.onclick = fn; };
+      on('#wop', () => { location.hash = route + '?draft=' + w.draft.id; });
+      on('#wdel', async () => { if (!await confirmBox(`Xóa phiếu tạm <b>${esc(w.code)}</b>?`, 'Xóa')) return; try { await rpc('bh_draft_delete', { p_id: w.draft.id }); toast('Đã xóa phiếu tạm'); reload(); } catch (e) { fail(e); } });
+      on('#wpr', () => printWriteoff(w, nb));
+      on('#wxf1', () => exportXlsx((nb ? 'xuat-noi-bo-' : 'xuat-huy-') + w.code, items.map(i => ({ 'Mã hàng': i.code, 'Tên hàng': i.name, 'ĐVT': i.unit || '', [stt]: +i.qty, ...(gv ? { 'Giá vốn': i.cost, [vt]: Math.round(i.cost * i.qty) } : {}), 'Ghi chú': i.note || '' }))));
+      on('#wcp', () => { XPRE.copy = { reason: w.reason, note: '', items: w.items.map(i => ({ product_id: i.product_id, qty: +i.qty, note: i.note || '' })) }; location.hash = route + '?new=1'; });
+      on('#wx', async () => { if (!await confirmBox(`Hủy phiếu <b>${esc(w.code)}</b>? Hàng sẽ được cộng lại vào kho.`, 'Hủy phiếu')) return; try { await rpc('bh_cancel_writeoff', { p_id: w.id }); toast('Đã hủy ' + w.code); loadProducts(); reload(); } catch (e) { fail(e); } });
+    },
+    bind: (root, api) => { $('#wxf', root).onclick = () => exportXlsx(nb ? 'xuat-noi-bo' : 'xuat-huy', api.list().map(w => ({ 'Mã phiếu': w.code, 'Thời gian': dt(w.created_at), 'Lý do': w.reason || '', [stt]: w.items.reduce((s, i) => s + +i.qty, 0), ...(gv ? { [vt]: w.total_cost } : {}), 'Người tạo': nameOf(w.staff), 'Ghi chú': w.note || '', 'Trạng thái': WST[w.status][0] }))); }
   });
 }
-function writeoffEditor(m, kind = 'huy') {
-  const nb = kind === 'noibo';
+async function writeoffEditor(m, kind = 'huy', draftId) {
+  await ensure('p');
+  const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy', gv = can('gia_von');
+  const init = { items: [] };
+  const fromData = dd => { init.reason = dd.reason || ''; init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, qty: +i.qty || 1, note: i.note || '' }); }); };
+  if (draftId) {
+    const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', kind).maybeSingle());
+    if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = route; return; }
+    init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
+  } else if (XPRE.copy) { fromData(XPRE.copy); XPRE.copy = null; }
+  const dataOf = D => ({ reason: D.reason || '', note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, note: i.note || '' })) });
   docEditor(m, {
-    title: nb ? 'Xuất dùng nội bộ' : 'Xuất hủy hàng', back: nb ? '#/xuatnoibo' : '#/xuathuy', filterP: p => p.track_stock,
-    cols: [{ k: 'qty', t: 'SL hủy', type: 'qty' }], line: can('gia_von') ? it => it.p.cost * it.qty : null,
-    side: D => `<h2>${nb ? 'Phiếu xuất dùng nội bộ' : 'Phiếu xuất hủy'}</h2>${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], can('gia_von') && ['Tổng giá trị hủy', money(D.items.reduce((s, i) => s + i.p.cost * i.qty, 0))]])}
-      <label class="f"><span>Lý do</span><input id="wr" list="wrl" value="${esc(D.reason || '')}" placeholder="${nb ? 'Pha chế thử, dùng cho nhân viên…' : 'Hàng hỏng, hết hạn…'}"><datalist id="wrl">${(nb ? ['Pha chế thử', 'Dùng cho nhân viên', 'Dùng trưng bày', 'Tặng khách'] : ['Hàng hỏng', 'Hết hạn sử dụng', 'Mất hàng']).map(x => `<option value="${x}">`).join('')}</datalist></label>
-      <label class="f"><span>Ghi chú</span><textarea id="wn" rows="2">${esc(D.note || '')}</textarea></label><p class="err" id="werr"></p><button class="btn pri xl wide" id="wok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button>`,
+    title: init.draft ? `${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'} · ${esc(init.draft.code)} ${wBadge('draft')}` : nb ? 'Xuất dùng nội bộ' : 'Xuất hủy hàng', back: route, init, filterP: p => p.track_stock, allowGroup: true,
+    cols: [{ k: 'qty', t: nb ? 'SL xuất' : 'SL hủy', type: 'qty' }, ...(gv ? [{ k: 'gv', t: 'Giá vốn', type: 'show', show: it => money(it.p.cost) }] : [])], line: gv ? it => it.p.cost * it.qty : null, lineT: nb ? 'Giá trị xuất' : 'Giá trị hủy', noLineEdit: true, extra: { note: true },
+    side: D => `<h2>${nb ? 'Phiếu xuất dùng nội bộ' : 'Phiếu xuất hủy'}</h2><div class="sumrow"><span>Mã phiếu</span><b>${D.draft ? esc(D.draft.code) : '<span class="mute">Mã phiếu tự động</span>'}</b></div><div class="sumrow"><span>Trạng thái</span><b>Phiếu tạm</b></div>
+      ${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], [nb ? 'Tổng SL xuất' : 'Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], gv && [nb ? 'Tổng giá trị xuất' : 'Tổng giá trị hủy', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * i.qty), 0))]])}
+      ${D.items.some(i => i.qty > i.p.stock) ? `<p class="warnline">Có hàng ${nb ? 'xuất' : 'hủy'} nhiều hơn tồn kho.</p>` : ''}
+      <label class="f"><span>Lý do</span><input id="wr" list="wrl" value="${esc(D.reason || '')}" placeholder="${nb ? 'Pha chế thử, dùng cho nhân viên…' : 'Hàng hỏng, hết hạn…'}"><datalist id="wrl">${(nb ? ['Pha chế thử', 'Dùng cho nhân viên', 'Dùng trưng bày', 'Tặng khách'] : ['Hàng hỏng', 'Hết hạn sử dụng', 'Mất hàng', 'Hàng lỗi từ nhà cung cấp']).map(x => `<option value="${x}">`).join('')}</datalist></label>
+      <label class="f"><span>Ghi chú</span><textarea id="wn" rows="2">${esc(D.note || '')}</textarea></label><p class="err" id="werr"></p>
+      <div class="btn2"><button class="btn xl" id="wsave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri xl" id="wok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button></div>`,
     bindSide: (el, D) => {
       $('#wr', el).onchange = e => { D.reason = e.target.value; }; $('#wn', el).onchange = e => { D.note = e.target.value; };
-      $('#wok', el).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_writeoff', { p: { kind, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã tạo phiếu ' + r.code); await loadProducts(); location.hash = nb ? '#/xuatnoibo' : '#/xuathuy'; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); } };
+      $('#wsave', el).onclick = async e => { D.reason = $('#wr', el).value; D.note = $('#wn', el).value; busy(e.target, true); try { const r = await rpc('bh_draft_save', { p: { id: D.draft ? D.draft.id : null, kind, data: dataOf(D), summary: { qty: D.items.reduce((s, i) => s + i.qty, 0) } } }); toast('Đã lưu tạm ' + r.code); location.hash = route; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); } };
+      $('#wok', el).onclick = async e => {
+        if (!await confirmBox(`${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'} <b>${D.items.length}</b> mặt hàng? Tồn kho sẽ bị trừ.`, 'Hoàn thành', false)) return;
+        busy(e.target, true);
+        try { const r = await rpc('bh_writeoff', { p: { kind, draft_id: D.draft ? D.draft.id : null, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, note: i.note || '' })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã tạo phiếu ' + r.code); await loadProducts(); location.hash = route; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); }
+      };
     }
   });
 }

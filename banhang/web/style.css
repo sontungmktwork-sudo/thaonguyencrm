@@ -716,3 +716,6 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 .dtab.on{border-bottom-color:var(--pri,#0070f4);color:var(--pri,#0070f4);font-weight:600}
 .sumrow .cnt{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#eef2f7;font-size:12px;text-align:center}
 .xrow .xin.lnote{width:100%;max-width:none;text-align:left}
+.chkcol{display:flex;flex-direction:column;gap:8px;justify-content:center}
+.chkcol .chk{display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left}
+.chkcol .chk[hidden]{display:none}
