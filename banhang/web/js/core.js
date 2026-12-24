@@ -261,7 +261,7 @@ export async function exportXlsx(name, rows) {
 }
 export async function readXlsx(file) {
   await loadScript(XLSX_URL);
-  const wb = window.XLSX.read(await file.arrayBuffer());
+  const wb = /\.csv$/i.test(file.name || '') ? window.XLSX.read((await file.text()).replace(/^\uFEFF/, ''), { type: 'string', raw: true }) : window.XLSX.read(await file.arrayBuffer());
   return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
 }
 

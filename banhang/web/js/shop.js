@@ -30,10 +30,11 @@ function checkout() {
   const m = document.createElement('div'); m.className = 'modal';
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('tnbh-shop-me') || '{}'); } catch (e) { saved = {}; }
   m.innerHTML = `<div class="sheet"><h2>Đơn hàng của bạn <button class="x" id="cx">×</button></h2>${lines.map(x => `<div class="ci"><div class="grow"><b>${esc(x.p.name)}</b><div class="note">${x.q} × ${money(x.p.price)}</div></div><b>${money(x.q * x.p.price)}</b></div>`).join('')}
-    <div class="tot"><span>Tạm tính</span><span>${money(lines.reduce((s, x) => s + x.q * x.p.price, 0))}</span></div>
+    ${(() => { const o = D.online || {}, sub = lines.reduce((s, x) => s + x.q * x.p.price, 0), fee = o.ship_fee && !(o.free_from && sub >= o.free_from) ? +o.ship_fee : 0;
+      return `<div class="tot"><span>Tạm tính</span><span>${money(sub)}</span></div>${o.ship_fee ? `<div class="tot"><span>Phí giao hàng${o.free_from ? ` <small style="font-weight:400">(miễn phí từ ${money(o.free_from)})</small>` : ''}</span><span>${fee ? money(fee) : 'Miễn phí'}</span></div><div class="tot"><span>Tổng cộng</span><span>${money(sub + fee)}</span></div>` : ''}${o.min_total && sub < o.min_total ? `<p class="err">Đơn tối thiểu ${money(o.min_total)} – thêm ${money(o.min_total - sub)} nữa nhé.</p>` : ''}`; })()}
     <label class="f"><span>Họ tên *</span><input id="on" value="${esc(saved.name || '')}" autocomplete="name"></label><label class="f"><span>Số điện thoại *</span><input id="op" value="${esc(saved.phone || '')}" inputmode="tel" autocomplete="tel"></label>
     <label class="f"><span>Địa chỉ nhận hàng</span><input id="oa" value="${esc(saved.address || '')}" autocomplete="street-address"></label><label class="f"><span>Ghi chú</span><textarea id="ono" rows="2"></textarea></label>
-    ${(D.online || {}).note ? `<p class="note">${esc(D.online.note)}</p>` : ''}<p class="err" id="oerr"></p><button class="btn" id="ook">Gửi đơn đặt hàng</button><p class="note" style="text-align:center">Cửa hàng sẽ gọi điện xác nhận đơn và phí giao hàng.</p></div>`;
+    ${(D.online || {}).note ? `<p class="note">${esc(D.online.note)}</p>` : ''}<p class="err" id="oerr"></p><button class="btn" id="ook">Gửi đơn đặt hàng</button><p class="note" style="text-align:center">Cửa hàng sẽ gọi điện xác nhận đơn${(D.online || {}).ship_fee ? '' : ' và phí giao hàng'}.</p></div>`;
   document.body.appendChild(m);
   m.querySelector('#cx').onclick = () => m.remove(); m.onclick = e => { if (e.target === m) m.remove(); };
   m.querySelector('#ook').onclick = async e => {

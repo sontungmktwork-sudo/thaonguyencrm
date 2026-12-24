@@ -169,6 +169,8 @@ export async function pageProducts(m, qs) {
       { t: 'In tem mã', fn: rows => printLabels(rows) },
       { t: 'Chuyển nhóm hàng', fn: rows => bulkSet(rows, 'cat', after) },
       { t: 'Cập nhật vị trí', fn: rows => bulkSet(rows, 'loc', after) },
+      { t: 'Hiện trên website', fn: async rows => { try { const n = await rpc('bh_products_bulk', { p: { ids: rows.map(r => r.id), online: true } }); toast(`Đã cho ${n} hàng hiện trên website`); after(); } catch (e) { fail(e); } } },
+      { t: 'Ẩn khỏi website', fn: async rows => { try { const n = await rpc('bh_products_bulk', { p: { ids: rows.map(r => r.id), online: false } }); toast(`Đã ẩn ${n} hàng khỏi website`); after(); } catch (e) { fail(e); } } },
       { t: 'Ngừng kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: false }).in('id', rows.map(r => r.id))); toast('Đã ngừng kinh doanh ' + rows.length + ' hàng'); after(); } },
       { t: 'Cho phép kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: true }).in('id', rows.map(r => r.id))); toast('Đã cập nhật'); after(); } },
       ...(isAdmin() ? [{ t: 'Xóa', danger: 1, fn: async rows => { if (!await confirmBox(`Xóa <b>${rows.length}</b> hàng hóa đã chọn?`, 'Xóa')) return; ok(await sb.from('bh_products').delete().in('id', rows.map(r => r.id))); toast('Đã xóa'); after(); } }] : [])

@@ -64,14 +64,17 @@ function refreshPromo() {
 const priceFor = (p, t) => { const x = t.pricebook ? PBI.find(i => i.pricebook_id === t.pricebook && i.product_id === p.id) : null; return x ? x.price : p.price; };
 
 // Đưa phiếu đặt hàng vào màn hình bán hàng (gọi từ trang Đặt hàng)
-export function loadToPOS({ order, items, asOrder }) {
+export function loadToPOS({ order, items, asOrder, copy }) {
   P = load();
   const type = asOrder ? 'dh' : 'hd';
   const t = newTab(type, nextName(type));
   if (order) {
-    t.order_id = order.id; t.order_code = order.code; t.customer = order.customer_id; t.discount = order.discount; t.note = order.note; t.pricebook = order.pricebook_id;
-    t.deposit = asOrder ? 0 : order.deposit; t.name = (asOrder ? 'Sửa ' : 'Hóa đơn từ ') + order.code;
-    if (asOrder) t.depositOld = order.deposit;
+    t.customer = order.customer_id; t.discount = order.discount; t.note = order.note; t.pricebook = order.pricebook_id;
+    if (!copy) {
+      t.order_id = order.id; t.order_code = order.code;
+      t.deposit = asOrder ? 0 : order.deposit; t.name = (asOrder ? 'Sửa ' : 'Hóa đơn từ ') + order.code;
+      if (asOrder) t.depositOld = order.deposit;
+    }
     if (order.delivery) { t.mode = 'giao'; t.delivery = { ...t.delivery, ...order.delivery }; }
     t.items = (items || []).map(i => ({ product_id: i.product_id, name: i.name, code: i.code, unit: i.unit, unit_id: i.unit_id || null, rate: +(i.rate || 1), price: i.price, discount: i.discount, qty: +i.qty }));
   }
