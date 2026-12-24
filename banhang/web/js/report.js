@@ -22,7 +22,7 @@ export async function pageReport(m, qs) {
       <div class="fsec"><div class="fh"><h3>Khách hàng</h3></div><input id="rcust" placeholder="Theo tên khách hàng" value="${esc(RV.cust)}"></div>
       <div class="fsec"><div class="fh"><h3>Nhân viên</h3></div><select id="rstaff"><option value="">Chọn nhân viên</option>${S.staff.map(x => `<option value="${x.username}"${RV.staff === x.username ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
       <div class="fsec"><div class="fh"><h3>Phương thức thanh toán</h3></div><select id="rmethod"><option value="">Chọn phương thức thanh toán</option>${Object.entries(METHODS).map(([k, l]) => `<option value="${k}"${RV.method === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div></aside>
-    <div class="lov"></div><section class="lmain"><div class="ltool"><button class="btn ol lfbtn">${icon('filter')} Lọc</button><span class="grow"></span><div class="pact"><button class="btn ol" id="rprint">${icon('print')} In</button><button class="btn ol" id="rx">${icon('download')} Xuất file</button></div></div>
+    <div class="lov"></div><section class="lmain"><div class="ltool"><button class="btn ol lfbtn">${icon('filter')} Lọc</button><span class="grow"></span><div class="pact"><button class="btn ol" id="rp80" title="In báo cáo cuối ngày khổ giấy in hóa đơn">${icon('print')} In khổ 80mm</button><button class="btn ol" id="rprint">${icon('print')} In</button><button class="btn ol" id="rx">${icon('download')} Xuất file</button></div></div>
       <div class="rviewer"><div class="rpage" id="rpage"><div class="rmeta" id="rmeta"></div><h2 class="rtitle" id="rtitle"></h2><div class="rperiod" id="rperiod"></div><div id="rbody"><div class="center"><div class="spin"></div></div></div></div></div></section></div>`;
   const lp = $('.lp', m);
   $('.lfbtn', m).onclick = () => lp.classList.add('fopen'); $('.lfclose', m).onclick = () => lp.classList.remove('fopen'); $('.lov', m).onclick = () => lp.classList.remove('fopen');
@@ -37,6 +37,25 @@ export async function pageReport(m, qs) {
   let R, R2, CASH = [], TXS = [], X = [];
   $('#rx', m).onclick = () => X.length ? exportXlsx('bao-cao-' + RV.kind + '-' + RV.from + '_' + RV.to, X) : toast('Không có dữ liệu để xuất', true);
   $('#rprint', m).onclick = () => printHtml($('#rpage', m).innerHTML, { size: 'A4' });
+  // Báo cáo cuối ngày khổ 80mm (như KiotViet): Bán hàng – Thu chi – Hàng hóa – Tổng hợp
+  $('#rp80', m).onclick = () => {
+    if (!R) return;
+    const tx = TXS.filter(t => (!RV.staff || t.staff === RV.staff) && (!RV.method || t.method === RV.method)), ban = tx.filter(t => t.k === 'ban'), tra = tx.filter(t => t.k === 'tra');
+    const cash = CASH.filter(c => !RV.staff || c.staff === RV.staff), mk = Object.keys(METHODS);
+    const row = (k, v, b) => `<tr${b ? ' class="b"' : ''}><td>${k}</td><td class="r">${v}</td></tr>`;
+    const per = RV.from === RV.to ? RV.from.split('-').reverse().join('/') : `${RV.from.split('-').reverse().join('/')} – ${RV.to.split('-').reverse().join('/')}`;
+    const thu = k => sumBy(cash.filter(c => c.kind === 'thu' && c.method === k), c => c.amount), chi = k => sumBy(cash.filter(c => c.kind === 'chi' && c.method === k), c => c.amount);
+    const rev = sumBy(ban, t => t.rev), ret = -sumBy(tra, t => t.rev), other = sumBy(ban, t => t.other), paid = sumBy(ban, t => t.paid), need = sumBy(ban, t => t.total);
+    const html = `<h1>${esc(S.shop.name || '')}</h1><div class="c b big">BÁO CÁO CUỐI NGÀY</div><div class="c s">${per}${S.multi ? ' · ' + esc(S.rb ? branchName(S.rb) : 'Tất cả chi nhánh') : ''}</div>
+      <div class="c s">Nhân viên: ${RV.staff ? esc(nameOf(RV.staff)) : 'Tất cả'} · In lúc ${new Date().toLocaleString('vi-VN')}</div><div class="line"></div>
+      <div class="b">BÁN HÀNG</div><table>${row('Số hóa đơn', ban.length)}${row('Doanh thu', money(rev))}${other ? row('Thu khác', money(other)) : ''}${row('Trả hàng (' + tra.length + ' phiếu)', money(Math.abs(ret)))}${row('Doanh thu thuần', money(rev - Math.abs(ret)), 1)}${row('Khách cần trả', money(need))}${row('Khách đã trả', money(paid))}${need > paid ? row('Bán nợ', money(need - paid)) : ''}</table>
+      <div class="line"></div><div class="b">THU CHI THEO PHƯƠNG THỨC</div><table><tr><th>PT</th><th class="r">Thu</th><th class="r">Chi</th></tr>${mk.filter(k => thu(k) || chi(k)).map(k => `<tr><td>${METHODS[k]}</td><td class="r">${money(thu(k))}</td><td class="r">${money(chi(k))}</td></tr>`).join('') || '<tr><td colspan="3">Không có phiếu thu chi</td></tr>'}</table>
+      ${cash.length ? `<table>${row('Tiền mặt thu − chi', money(thu('tien_mat') - chi('tien_mat')), 1)}</table>` : ''}
+      <div class="line"></div><div class="b">HÀNG HÓA BÁN RA${RV.staff ? ' (tất cả nhân viên)' : ''}</div><table><tr><th>Hàng</th><th class="r">SL</th><th class="r">Doanh thu</th></tr>${(R.byProduct || []).map(x => `<tr><td>${esc(x.name)}</td><td class="r">${qtyF(x.qty)}</td><td class="r">${money(x.rev)}</td></tr>`).join('') || '<tr><td colspan="3">Chưa bán hàng</td></tr>'}</table>
+      <div class="line"></div><div class="b">TỔNG HỢP</div><table>${row('Tổng thu', money(sumBy(cash.filter(c => c.kind === 'thu'), c => c.amount)))}${row('Tổng chi', money(sumBy(cash.filter(c => c.kind === 'chi'), c => c.amount)))}${row('Thu − chi', money(sumBy(cash, c => c.kind === 'thu' ? c.amount : -c.amount)), 1)}</table>
+      <div class="line"></div><table><tr><td class="c">Người lập</td><td class="c">Người nhận</td></tr><tr><td class="c s" style="padding-top:28px">${esc(S.me.name)}</td><td></td></tr></table>`;
+    printHtml(html, { size: S.shop.paper || '80mm' });
+  };
   async function load() {
     $('#rbody').innerHTML = '<div class="center"><div class="spin"></div></div>';
     try {

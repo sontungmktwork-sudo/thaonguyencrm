@@ -109,6 +109,8 @@ export async function pageDashboard(m) {
   $('#dtp').onchange = e => { D.topP = e.target.value; drawTop(); };
   $('#dcp').onchange = e => { D.custP = e.target.value; drawCus(); };
   drawTodo().catch(() => {});
+  // Nhóm khách hàng tự động: mỗi ngày cập nhật một lần
+  try { const day = new Date().toISOString().slice(0, 10); if (can('khach') && localStorage.getItem('tnbh-grp-day') !== day) { localStorage.setItem('tnbh-grp-day', day); rpc('bh_groups_refresh_all').catch(() => {}); } } catch (e) { /* bỏ qua */ }
   await Promise.all([drawChart(), drawTop(), drawCus(), drawStaff(), drawMonth()]).catch(fail);
   const onResize = () => { if (!$('#dchart')) return window.removeEventListener('resize', onResize); clearTimeout(onResize.t); onResize.t = setTimeout(drawChart, 200); };
   window.addEventListener('resize', onResize);

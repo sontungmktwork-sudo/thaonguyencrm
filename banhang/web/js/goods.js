@@ -246,6 +246,12 @@ async function productDetail(p, box, after) {
         $('#tkx', el).onclick = () => exportXlsx('the-kho-' + p.code, draw().map(x => ({ 'Chứng từ': x.ref, 'Thời gian': dt(x.created_at), 'Loại giao dịch': MOVE_KIND[x.kind] || x.kind, 'Số lượng': +x.change, 'Tồn cuối': +x.after, 'Người tạo': nameOf(x.staff), 'Ghi chú': x.note || '' })));
         draw();
       }]] : []),
+      ['phist', 'Lịch sử giá', async el => {
+        const [h, pb] = await Promise.all([sb.from('bh_price_history').select('*').eq('product_id', p.id).order('created_at', { ascending: false }).limit(300).then(ok), sb.from('bh_pricebooks').select('id,name').then(ok)]);
+        const F = { price: 'Giá bán chung', cost: 'Giá vốn', pb: 'Bảng giá' }, pbn = id => (pb.find(b => b.id === id) || {}).name || '(bảng giá đã xóa)';
+        el.innerHTML = table(h, [{ t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại giá', r: x => x.field === 'pb' ? 'Bảng giá: ' + esc(pbn(x.pricebook_id)) : F[x.field] }, { t: 'Giá cũ', n: 1, r: x => x.old_value == null ? '<span class="mute">—</span>' : money(x.old_value) }, { t: 'Giá mới', n: 1, r: x => x.new_value == null ? '<span class="mute">Bỏ khỏi bảng giá</span>' : `<b>${money(x.new_value)}</b>` }, { t: 'Chênh lệch', n: 1, r: x => x.old_value != null && x.new_value != null ? `<span class="${x.new_value > x.old_value ? 'green' : 'red'}">${x.new_value > x.old_value ? '+' : ''}${money(x.new_value - x.old_value)}</span>` : '' }, { t: 'Người đổi', r: x => esc(x.staff ? nameOf(x.staff) : 'Hệ thống') }], { empty: 'Chưa có thay đổi giá nào (lịch sử được ghi từ bây giờ)' }).html
+          + '<p class="mute small">Giá vốn tự thay đổi khi nhập hàng (tính bình quân). Chỉ người được xem giá vốn mới thấy dòng giá vốn.</p>';
+      }],
       ['price', 'Bảng giá', async el => {
         const pb = ok(await sb.from('bh_pricebooks').select('*').order('name')), items = ok(await sb.from('bh_pricebook_items').select('*').eq('product_id', p.id));
         el.innerHTML = table(pb, [{ t: 'Bảng giá', r: b => esc(b.name) }, { t: 'Giá', n: 1, r: b => { const x = items.find(i => i.pricebook_id === b.id); return x ? money(x.price) : `<span class="mute">${money(p.price)} (giá chung)</span>`; } }], { empty: 'Chưa có bảng giá riêng. Tạo ở Hàng hóa → Thiết lập giá.' }).html;

@@ -1,5 +1,5 @@
 // Đối tác: Khách hàng, Nhà cung cấp, Đối tác giao hàng
-import { modalBox, norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
+import { modalBox, moneyInputs, norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
 import { noPerm } from './goods.js';
 import { invoiceDetail, purchaseDetail } from './trans.js';
 
@@ -294,26 +294,42 @@ export async function pageCustomerGroups(m) {
     const gs = ok(await sb.from('bh_customer_groups').select('*').order('name'));
     const names = [...new Set([...gs.map(g => g.name), ...uniqGroups(S.customers)])].sort();
     const rows = names.map(n => ({ name: n, g: gs.find(x => x.name === n), cnt: S.customers.filter(c => c.grp === n).length, total: S.customers.filter(c => c.grp === n).reduce((s, c) => s + c.total_spent, 0) }));
-    const tb = table(rows, [{ t: 'Tên nhóm', r: x => `<b>${esc(x.name)}</b>` }, { t: 'Ghi chú', r: x => esc((x.g || {}).note || '') }, { t: 'Số khách hàng', n: 1, r: x => x.cnt }, { t: 'Tổng bán', n: 1, r: x => money(x.total) }], { empty: 'Chưa có nhóm khách hàng', onRow: x => groupForm(x, draw) });
+    const tb = table(rows, [{ t: 'Tên nhóm', r: x => `<b>${esc(x.name)}</b>` }, { t: 'Giảm giá', n: 1, r: x => (x.g || {}).discount_pct ? `<b class="green">${+x.g.discount_pct}%</b>` : '' }, { t: 'Tự động thêm khách', r: x => ruleText((x.g || {}).rule) }, { t: 'Ghi chú', r: x => esc((x.g || {}).note || '') }, { t: 'Số khách hàng', n: 1, r: x => x.cnt }, { t: 'Tổng bán', n: 1, r: x => money(x.total) }], { empty: 'Chưa có nhóm khách hàng', onRow: x => groupForm(x, draw) });
     $('#cgl').innerHTML = rows.length ? tb.html : emptyState('Chưa có nhóm khách hàng', 'Tạo nhóm để phân loại khách: khách sỉ, khách VIP, quán cà phê…'); tb.bind($('#cgl'));
   };
-  m.innerHTML = `<div class="page"><div class="phead"><h1>Nhóm khách hàng</h1><div class="pact">${can('khach') ? '<button class="btn ol" id="cgadd">+ Nhóm khách hàng</button>' : ''}<a class="btn ol" href="#/khachhang">Danh sách khách hàng</a></div></div><div class="card flush" id="cgl"></div></div>`;
+  m.innerHTML = `<div class="page"><div class="phead"><h1>Nhóm khách hàng</h1><div class="pact">${can('khach') ? '<button class="btn ol" id="cgrun" title="Thêm/bỏ khách theo điều kiện của các nhóm tự động">Cập nhật nhóm tự động</button><button class="btn ol" id="cgadd">+ Nhóm khách hàng</button>' : ''}<a class="btn ol" href="#/khachhang">Danh sách khách hàng</a></div></div><div class="card flush" id="cgl"></div></div>`;
   const a = $('#cgadd'); if (a) a.onclick = () => groupForm(null, draw);
+  const ra = $('#cgrun'); if (ra) ra.onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_groups_refresh_all'); toast(`Đã cập nhật: thêm ${r.added} khách, bỏ ${r.removed} khách`); await loadCustomers(); draw(); } catch (er) { fail(er); } busy(e.target, false); };
   draw();
 }
+const ruleText = r => { r = r || {}; if (!r.auto) return '<span class="mute">—</span>'; const c = [r.min_total ? `tổng mua từ ${money(r.min_total)}` : '', r.min_count ? `từ ${r.min_count} hóa đơn` : ''].filter(Boolean).join(' và ') || 'mọi khách'; return esc(c + (r.days ? ` trong ${r.days} ngày gần đây` : '')); };
 function groupForm(x, after) {
-  const g = x && x.g, old = x ? x.name : '';
-  const sh = openModal(`${modalHead(x ? 'Sửa nhóm khách hàng' : 'Thêm nhóm khách hàng')}<label class="f"><span>Tên nhóm</span><input id="gn" value="${esc(old)}"></label><label class="f"><span>Ghi chú</span><input id="gnote" value="${esc((g || {}).note || '')}"></label><p class="err" id="gerr"></p>
-    <div class="mfoot">${x ? '<button class="btn danger ghost" id="gdel">Xóa nhóm</button>' : ''}<button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="gok">Lưu</button></div>`);
-  $('#gok', sh).onclick = async () => {
+  const g = x && x.g, old = x ? x.name : '', r = (g && g.rule) || {};
+  const sh = openModal(`${modalHead(x ? 'Sửa nhóm khách hàng' : 'Thêm nhóm khách hàng')}
+    <div class="fgrid"><label class="f"><span>Tên nhóm</span><input id="gn" value="${esc(old)}"></label><label class="f"><span>Giảm giá cho khách trong nhóm (%)</span><input id="gd" inputmode="decimal" value="${(g || {}).discount_pct ? +g.discount_pct : ''}" placeholder="0 = không giảm"></label>
+    <label class="f span2"><span>Ghi chú</span><input id="gnote" value="${esc((g || {}).note || '')}"></label></div>
+    <h3>Thêm khách vào nhóm theo điều kiện</h3><label class="chk"><input type="checkbox" id="ga"${r.auto ? ' checked' : ''}> Tự động thêm khách đủ điều kiện</label>
+    <div class="fgrid" id="gaf"><label class="f"><span>Tổng mua (trừ trả hàng) từ</span><input class="money" id="gmt" value="${r.min_total ? money(r.min_total) : ''}" placeholder="vd: 10,000,000"></label><label class="f"><span>Số hóa đơn từ</span><input id="gmc" inputmode="numeric" value="${r.min_count || ''}" placeholder="vd: 5"></label>
+      <label class="f"><span>Chỉ tính trong (ngày gần đây, 0 = toàn thời gian)</span><input id="gdd" inputmode="numeric" value="${r.days || ''}" placeholder="0"></label><div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="grm"${r.remove ? ' checked' : ''}> Bỏ khách không còn đủ điều kiện ra khỏi nhóm</label><label class="chk"><input type="checkbox" id="gow"${r.overwrite ? ' checked' : ''}> Chuyển cả khách đang ở nhóm khác</label></div></div>
+    <p class="mute small">Giảm giá nhóm được tính tự động ở màn hình bán hàng khi chọn khách trong nhóm (cộng sau các khuyến mại khác). Điều kiện được áp dụng khi bấm "Lưu và cập nhật" hoặc "Cập nhật nhóm tự động", và tự chạy mỗi ngày khi mở Tổng quan.</p>
+    <p class="err" id="gerr"></p><div class="mfoot">${x ? '<button class="btn danger ghost" id="gdel">Xóa nhóm</button>' : ''}<button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="gok">Lưu và cập nhật</button></div>`, { wide: true });
+  moneyInputs(sh);
+  const tg = () => { $('#gaf', sh).style.opacity = $('#ga', sh).checked ? 1 : .45; }; $('#ga', sh).onchange = tg; tg();
+  $('#gok', sh).onclick = async e => {
     const n = $('#gn', sh).value.trim(); if (!n) { $('#gerr', sh).textContent = 'Nhập tên nhóm'; return; }
+    const row = { name: n, note: $('#gnote', sh).value.trim(), discount_pct: Math.min(100, Math.max(0, parseFloat(String($('#gd', sh).value).replace(',', '.')) || 0)),
+      rule: { auto: $('#ga', sh).checked, min_total: parseMoney($('#gmt', sh).value), min_count: parseInt($('#gmc', sh).value) || 0, days: parseInt($('#gdd', sh).value) || 0, remove: $('#grm', sh).checked, overwrite: $('#gow', sh).checked } };
+    busy(e.target, true);
     try {
-      if (g) ok(await sb.from('bh_customer_groups').update({ name: n, note: $('#gnote', sh).value.trim() }).eq('id', g.id)); else ok(await sb.from('bh_customer_groups').upsert({ name: n, note: $('#gnote', sh).value.trim() }, { onConflict: 'name' }));
+      let gid;
+      if (g) { ok(await sb.from('bh_customer_groups').update(row).eq('id', g.id)); gid = g.id; } else { if (n !== old && S.customers.some(c => c.grp === n) || n !== old && (await sb.from('bh_customer_groups').select('id').eq('name', n).then(r => (r.data || []).length))) throw new Error('Đã có nhóm tên ' + n); gid = ok(await sb.from('bh_customer_groups').insert(row).select().single()).id; }
       if (old && old !== n) ok(await sb.from('bh_customers').update({ grp: n }).eq('grp', old));
-      closeModal(); toast('Đã lưu'); await loadCustomers(); after();
-    } catch (e) { $('#gerr', sh).textContent = e.message; }
+      let msg = 'Đã lưu nhóm';
+      if (row.rule.auto) { const rr = await rpc('bh_group_refresh', { p_id: gid }); msg += ` – thêm ${rr.added} khách${rr.removed ? `, bỏ ${rr.removed} khách` : ''}`; }
+      closeModal(); toast(msg); await loadCustomers(); after();
+    } catch (er) { $('#gerr', sh).textContent = er.message; busy(e.target, false); }
   };
-  const d = $('#gdel', sh); if (d) d.onclick = async () => { if (!await confirmBox(`Xóa nhóm <b>${esc(old)}</b>? Khách trong nhóm vẫn còn, chỉ không thuộc nhóm nào.`, 'Xóa')) return; try { if (g) ok(await sb.from('bh_customer_groups').delete().eq('id', g.id)); ok(await sb.from('bh_customers').update({ grp: '' }).eq('grp', old)); closeModal(); await loadCustomers(); after(); } catch (e) { fail(e); } };
+  const d = $('#gdel', sh); if (d) d.onclick = async () => { if (!await confirmBox(`Xóa nhóm <b>${esc(old)}</b>? Khách trong nhóm vẫn còn, chỉ không thuộc nhóm nào.`, 'Xóa')) return; try { if (g) ok(await sb.from('bh_customer_groups').delete().eq('id', g.id)); ok(await sb.from('bh_customers').update({ grp: '' }).eq('grp', old)); closeModal(); toast('Đã xóa'); await loadCustomers(); after(); } catch (e) { fail(e); } };
 }
 
 // ======================= GỬI TIN CHĂM SÓC KHÁCH HÀNG =======================
