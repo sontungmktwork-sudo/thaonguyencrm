@@ -2,7 +2,7 @@ import { pickSerials } from './goods.js';
 import { newRef, isNetErr, queueSale, badgeQ, offlineBox, syncQ, showCart, showThanks, openCustomerScreen } from './more3.js';
 // Màn hình bán hàng (kiểu KiotViet): Bán nhanh / Bán thường / Bán giao hàng, hóa đơn & đặt hàng nhiều tab
 import { tierOf, parseScale, saveSnap, readSnap, qtyArrows, withOldDebt } from './core.js';
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl, table, dt, nameOf } from './core.js';
+import { confirmBox, S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, toast, fail, openModal, closeModal, modalHead, picker, ensure, loadProducts, loadCustomers, scanCode, printHtml, receiptHtml, qrUrl, moneyInputs, busy, icon, ROLES, imgUrl, table, dt, nameOf } from './core.js';
 
 const KEY = 'tnbh-pos-v2';
 let P = load(), PB = [], PBI = [], SHIP = [], PU = [];
@@ -468,6 +468,11 @@ async function pay() {
   const c = calc(t), dh = t.type === 'dh', giao = t.mode === 'giao';
   if (!dh && !giao && c.paid < c.need && !t.customer) { toast('Khách lẻ phải trả đủ. Chọn khách hàng để ghi nợ.', true); return; }
   if (giao && !t.delivery.address && !t.customer) { toast('Nhập địa chỉ giao hàng', true); return; }
+  // Cảnh báo bán thấp hơn giá vốn (Thiết lập → Giao dịch)
+  if (!dh && S.shop.warnBelowCost !== false) {
+    const low = t.items.filter((i, k) => { const p = S.products.find(x => x.id === i.product_id); if (!p || !p.cost || !(i.qty > 0)) return false; return (i.price - lineDisc(t, i, k)) / (+(i.rate || 1)) < p.cost; });
+    if (low.length && !await confirmBox(`Có <b>${low.length}</b> mặt hàng đang bán <b>thấp hơn giá vốn</b>:<br>${low.slice(0, 5).map(i => esc(i.name)).join('<br>')}${low.length > 5 ? '<br>…' : ''}<br><br>Vẫn tiếp tục thanh toán?`, 'Vẫn thanh toán', false)) return;
+  }
   const btn = document.querySelector('.modal #ppay') || $('#ppay'); paying = true; busy(btn, true);
   const items = t.items.map((i, k) => ({ product_id: i.product_id, qty: i.qty, price: i.price, discount: dh ? (i.discount || 0) : lineDisc(t, i, k), unit_id: i.unit_id || null, serials: i.serials || undefined, note: i.note || undefined })).filter(i => i.qty > 0);
   if (!items.length) { toast('Các mặt hàng đang có số lượng 0', true); paying = false; busy(btn, false); return; }

@@ -25,6 +25,7 @@ export async function pageDashboard(m) {
       <div class="kr"><span class="kri amber">${icon('undo')}</span><div><small>${t.returnCount} phiếu</small><b>${money(t.returns)}</b><span class="mute small">Trả hàng</span></div></div>
       ${d.gv ? `<div class="kr"><span class="kri teal">${icon('wallet')}</span><div><small>Lợi nhuận gộp</small><b>${money(t.profit)}</b><span class="mute small">Doanh thu − giá vốn</span></div></div>` : ''}
       <div class="kr"><span class="kri green">${icon('users')}</span><div><small>Khách quen</small><b>${t.customers}</b><span class="mute small">Khách có tên mua hôm nay</span></div></div></div></section>
+    <section class="card" id="dmon"></section>
     <section class="card"><div class="chead"><h2 class="dh">Doanh thu thuần <span class="pill-num" id="dsum">0</span></h2>${psel('dchp', D.chart)}</div>
       <div class="tabs sm" id="dby"><button class="tab" data-b="day">Theo ngày</button><button class="tab" data-b="hour">Theo giờ</button><button class="tab" data-b="dow">Theo thứ</button></div><div id="dchart"></div></section>
     <div class="grid2"><section class="card"><div class="chead"><h2 class="dh">Top 10 hàng bán chạy</h2><div class="row"><select id="dtb" class="sm"><option value="rev"${D.topBy === 'rev' ? ' selected' : ''}>Theo doanh thu thuần</option><option value="qty"${D.topBy === 'qty' ? ' selected' : ''}>Theo số lượng</option></select>${psel('dtp', D.topP)}</div></div><div id="dtop"></div></section>
@@ -33,10 +34,11 @@ export async function pageDashboard(m) {
   const on = d.lowCount, online = await sb.from('bh_orders').select('id', { count: 'exact', head: true }).eq('source', 'online').eq('status', 'tam').then(r => r.count || 0).catch(() => 0);
   $('#dside').innerHTML = `<div class="card scard"><a class="sc" href="#/caidat" data-tab="print"><span class="sci green">${icon('qr')}</span><div><b>Thanh toán</b><span>Cài đặt mã QR nhận chuyển khoản</span></div><span class="scch">${icon('chev')}</span></a>
       <a class="sc" href="#/website"><span class="sci blue">${icon('cart')}</span><div><b>Website bán hàng</b><span>Nhận đơn online từ khách</span></div><span class="scch">${icon('chev')}</span></a></div>
-    <div class="card">${on || online ? `<div class="alert">${icon('bell')}<div>${online ? `<a href="#/dathang">Có <b>${online}</b> đơn đặt online mới cần xử lý.</a>` : ''}${on ? `<a href="#/canhbaoton">Có <b>${on}</b> hàng dưới định mức tồn cần nhập thêm.</a>` : ''}</div></div>` : ''}
+    <div class="card" id="dtodo" hidden></div>
+    <div class="card" id="dfeed">${on || online ? `<div class="alert">${icon('bell')}<div>${online ? `<a href="#/dathang">Có <b>${online}</b> đơn đặt online mới cần xử lý.</a>` : ''}${on ? `<a href="#/canhbaoton">Có <b>${on}</b> hàng dưới định mức tồn cần nhập thêm.</a>` : ''}</div></div>` : ''}
       <h2 class="dh">Hoạt động gần đây</h2>${d.recent.length ? `<div class="tl">${d.recent.map(a => `<div class="tli"><span class="tld ${a.k}">${icon(a.k === 'ban' ? 'cart' : a.k === 'tra' ? 'undo' : 'truck')}</span><div><a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${esc(nameOf(a.staff))}</a> vừa <a href="#/${a.k === 'ban' ? 'hoadon' : a.k === 'tra' ? 'trahang' : 'nhaphang'}">${a.k === 'ban' ? 'bán đơn hàng' : a.k === 'tra' ? 'nhận trả hàng' : 'nhập hàng'}</a> với giá trị <b>${money(a.total)}</b><div class="mute small">${ago(a.t)}</div></div></div>`).join('')}</div>` : nodata()}</div>`;
   $$('.sc[data-tab]').forEach(a => a.addEventListener('click', () => sessionStorage.setItem('tnbh-set-tab', a.dataset.tab)));
-  import('./batch5.js').then(x => x.newDeviceAlerts()).then(l => { const c = $$('#dside .card')[1]; if (!l.length || !c) return;
+  import('./batch5.js').then(x => x.newDeviceAlerts()).then(l => { const c = $('#dfeed'); if (!l.length || !c) return;
     c.insertAdjacentHTML('afterbegin', `<div class="alert">${icon('bell')}<div><b>Đăng nhập từ thiết bị mới</b>${l.map(x => `<a href="#/dangnhap">${esc(nameOf(x.username))} · ${esc(x.device)} · ${ago(x.at)}</a>`).join('')}<span class="mute small">Nếu không phải nhân viên của anh, hãy đổi mật khẩu tài khoản đó.</span></div></div>`); }).catch(() => {});
   const dows = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
   const drawChart = async () => {
@@ -57,6 +59,42 @@ export async function pageDashboard(m) {
     $('#dtop').innerHTML = rows.length ? bars(rows.map(r => ({ l: r.name, v: +r[key] })), key === 'qty' ? qtyF : short) : nodata();
   };
   const drawCus = async () => { const [R] = await rep(D.custP); const rows = R.byCustomer.slice(0, 10); $('#dcus').innerHTML = rows.length ? bars(rows.map(r => ({ l: r.name, v: r.rev })), short) : nodata(); };
+  // Tháng này so với cùng kỳ tháng trước (KiotViet: "So với cùng kỳ")
+  const drawMonth = async () => {
+    const el = $('#dmon'); if (!el) return;
+    const [[A], [B]] = await Promise.all([rep('month'), rep('lastmonth')]), day = new Date().getDate();
+    const sameB = B.byDay.filter(x => +x.d.slice(8, 10) <= day), net = l => l.reduce((a, x) => a + (x.rev - x.ret), 0), cnt = l => l.reduce((a, x) => a + (+x.cnt || 0), 0), cost = l => l.reduce((a, x) => a + (+x.cost || 0), 0);
+    const a = A.sum.net, bb = net(sameB), pc = bb ? Math.round((a - bb) / Math.abs(bb) * 100) : null, ar = (v, w) => w ? `<span class="${v >= w ? 'green' : 'red'}">${v >= w ? '↑' : '↓'} ${Math.abs(Math.round((v - w) / Math.abs(w) * 100))}%</span>` : '';
+    el.innerHTML = `<div class="chead"><h2 class="dh">Tháng này <span class="mute small">so với cùng kỳ tháng trước (1 – ${day})</span></h2><a class="small" href="#/baocao?t=banhang">Xem báo cáo ›</a></div><div class="kres">
+      <div class="kr"><span class="kri blue">${icon('chart')}</span><div><small>Doanh thu thuần</small><b>${money(a)}</b><span class="mute small">${pc != null ? ar(a, bb) + ' · ' : ''}cùng kỳ ${money(bb)}</span></div></div>
+      <div class="kr"><span class="kri amber">${icon('receipt')}</span><div><small>Số hóa đơn</small><b>${A.sum.count}</b><span class="mute small">${ar(A.sum.count, cnt(sameB))} cùng kỳ ${cnt(sameB)}</span></div></div>
+      ${d.gv ? `<div class="kr"><span class="kri teal">${icon('wallet')}</span><div><small>Lợi nhuận gộp</small><b>${money(a - A.sum.cost)}</b><span class="mute small">${ar(a - A.sum.cost, bb - cost(sameB))} cùng kỳ ${money(bb - cost(sameB))}</span></div></div>` : ''}
+      <div class="kr"><span class="kri green">${icon('star')}</span><div><small>Cả tháng trước</small><b>${money(B.sum.net)}</b><span class="mute small">Doanh thu thuần</span></div></div></div>`;
+  };
+  // Việc cần làm: đơn chờ xử lý, vận đơn, phiếu tạm, sinh nhật khách…
+  const drawTodo = async () => {
+    const el = $('#dtodo'); if (!el) return;
+    try { await ensure('c'); } catch (e) { /* bỏ qua */ }
+    const cnt = q => q.then(r => r.count || 0).catch(() => 0), head = t => sb.from(t).select('id', { count: 'exact', head: true });
+    const md = new Date(Date.now() + 7 * 3600e3).toISOString().slice(5, 10), soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+    const [ord, ship, cod, drafts, po, tr, lots] = await Promise.all([
+      can('dathang') ? cnt(head('bh_orders').in('status', ['tam', 'xac_nhan'])) : 0,
+      can('giao') ? cnt(head('bh_invoices').eq('status', 'done').in('delivery_status', ['cho_lay', 'dang_giao'])) : 0,
+      can('giao') ? cnt(head('bh_invoices').eq('status', 'done').eq('delivery_status', 'thanh_cong').gt('cod', 0).eq('cod_collected', false)) : 0,
+      sb.from('bh_drafts').select('kind').limit(500).then(r => r.data || []).catch(() => []),
+      can('nhap') ? cnt(head('bh_purchase_orders').in('status', ['da_dat', 'nhap_mot_phan'])) : 0,
+      S.multi ? cnt(head('bh_transfers').eq('status', 'dang_chuyen').eq('to_branch', S.branch)) : 0,
+      cnt(head('bh_lots').gt('stock', 0).lte('expiry', soon))]);
+    const dk = k => drafts.filter(x => x.kind === k).length;
+    const bd = (S.customers || []).filter(c => c.birthday && c.birthday.slice(5, 10) === md);
+    const debt = (S.customers || []).filter(c => c.debt > 0);
+    const L = [[ord, `${ord} phiếu đặt hàng chờ xử lý`, '#/dathang', 'receipt'], [ship, `${ship} vận đơn chờ lấy / đang giao`, '#/quanlygiaohang', 'truck'], [cod, `${cod} vận đơn chưa nhận tiền thu hộ`, '#/vandon', 'wallet'],
+      [dk('nhap'), `${dk('nhap')} phiếu nhập hàng tạm`, '#/nhaphang', 'box'], [dk('kiem'), `${dk('kiem')} phiếu kiểm kho tạm`, '#/kiemkho', 'box'], [dk('huy') + dk('noibo'), `${dk('huy') + dk('noibo')} phiếu xuất hủy tạm`, '#/xuathuy', 'box'],
+      [po, `${po} đặt hàng nhập đang chờ hàng về`, '#/dathangnhap', 'truck'], [tr, `${tr} phiếu chuyển hàng chờ nhận`, '#/chuyenhang', 'truck'], [lots, `${lots} lô hàng hết hạn trong 30 ngày`, '#/hansudung', 'clock'],
+      [can('congno') || can('khach') ? debt.length : 0, `${debt.length} khách đang nợ ${money(debt.reduce((a, c) => a + c.debt, 0))}`, '#/congno', 'users'], [bd.length, `${bd.length} khách có sinh nhật hôm nay${bd.length ? ': ' + bd.slice(0, 3).map(c => esc(c.name)).join(', ') + (bd.length > 3 ? '…' : '') : ''}`, '#/khachhang', 'gift']].filter(x => x[0] > 0);
+    el.hidden = !L.length;
+    el.innerHTML = `<h2 class="dh">Việc cần làm</h2><div class="todo">${L.map(([, t, h, ic]) => `<a href="${h}" class="tdi">${icon(ic)}<span>${t}</span><span class="scch">${icon('chev')}</span></a>`).join('')}</div>`;
+  };
   const drawStaff = async () => {
     const el = $('#dstaff'); if (!el) return;
     if (S.staff.filter(x => x.active).length <= 1) { el.innerHTML = `<div class="banner">${icon('user')}<div><b>Chưa có dữ liệu hiệu suất nhân viên</b><span>Thêm nhân viên để xem doanh thu và đánh giá hiệu quả làm việc</span></div><a class="btn ol" href="#/nhanvien">Thêm nhân viên</a></div>`; return; }
@@ -70,7 +108,8 @@ export async function pageDashboard(m) {
   $('#dtb').onchange = e => { D.topBy = e.target.value; drawTop(); };
   $('#dtp').onchange = e => { D.topP = e.target.value; drawTop(); };
   $('#dcp').onchange = e => { D.custP = e.target.value; drawCus(); };
-  await Promise.all([drawChart(), drawTop(), drawCus(), drawStaff()]).catch(fail);
+  drawTodo().catch(() => {});
+  await Promise.all([drawChart(), drawTop(), drawCus(), drawStaff(), drawMonth()]).catch(fail);
   const onResize = () => { if (!$('#dchart')) return window.removeEventListener('resize', onResize); clearTimeout(onResize.t); onResize.t = setTimeout(drawChart, 200); };
   window.addEventListener('resize', onResize);
 }

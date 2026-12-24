@@ -723,3 +723,4 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 kbd{display:inline-block;min-width:28px;padding:2px 7px;border:1px solid #c9d2de;border-bottom-width:2px;border-radius:5px;background:#f6f8fb;font:600 12.5px Arial;text-align:center}
 .dt.keys td{padding:6px 10px}
 .tiers input{width:100%}
+.todo{display:flex;flex-direction:column}.tdi{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #eef1f5;color:inherit;text-decoration:none}.tdi:last-child{border-bottom:0}.tdi:hover{color:var(--pri,#0070f4)}.tdi>.ic{color:var(--pri,#0070f4);flex:none}.tdi>span:nth-child(2){flex:1}

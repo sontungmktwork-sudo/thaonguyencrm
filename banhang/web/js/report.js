@@ -1,5 +1,5 @@
 // Báo cáo (bộ lọc bên trái kiểu KiotViet) + Thiết lập cửa hàng, tài khoản
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName, loadCats, catName } from './core.js';
+import { confirmBox, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName, loadCats, catName } from './core.js';
 
 const RV = { sub: {}, kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
 const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho'], ['xnt', 'Xuất nhập tồn']];
@@ -193,7 +193,7 @@ const otherCost = R => (R.cashCat || []).filter(x => x.kind === 'chi' && !['Chi 
 const CV = { tab: 'shop' };
 export async function pageSettings(m) {
   const want = sessionStorage.getItem('tnbh-set-tab'); if (want) { CV.tab = want; sessionStorage.removeItem('tnbh-set-tab'); }
-  const tabs = [['shop', 'Thiết lập cửa hàng'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['cn', 'Chi nhánh'], ['bk', 'Sao lưu dữ liệu'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
+  const tabs = [['shop', 'Thiết lập cửa hàng'], ['gd', 'Giao dịch & khóa sổ'], ['print', 'Mẫu in & thanh toán'], ['sur', 'Thu khác'], ['cn', 'Chi nhánh'], ['bk', 'Sao lưu dữ liệu'], ['me', 'Tài khoản của tôi']].filter(t => t[0] === 'me' || isAdmin());
   if (!tabs.find(t => t[0] === CV.tab)) CV.tab = 'me';
   m.innerHTML = `<div class="page"><div class="phead"><h1>Thiết lập</h1></div><div class="tabs">${tabs.map(([k, l]) => `<button class="tab${CV.tab === k ? ' on' : ''}" data-t="${k}">${l}</button>`).join('')}</div><div id="sbody"></div></div>`;
   $$('.tab', m).forEach(b => b.onclick = () => { CV.tab = b.dataset.t; pageSettings(m); });
@@ -223,6 +223,26 @@ export async function pageSettings(m) {
     const { branchSettings } = await import('./branch.js'); await branchSettings(b);
   } else if (CV.tab === 'sur') {
     const { surchargeSettings } = await import('./promo.js'); await surchargeSettings(b);
+  } else if (CV.tab === 'gd') {
+    const lm = new Date(); lm.setDate(0); const lastMonthEnd = lm.toISOString().slice(0, 10);
+    const yd = new Date(Date.now() - 864e5 + 7 * 3600e3).toISOString().slice(0, 10);
+    b.innerHTML = `<form class="card fgrid" id="gdf"><h2 class="span2">Khóa sổ</h2>
+      <p class="mute span2">Sau khi khóa sổ đến một ngày, <b>không ai</b> (kể cả chủ cửa hàng) thêm, sửa hay hủy được hóa đơn, trả hàng, nhập hàng, trả hàng nhập, phiếu thu chi, xuất hủy, kiểm kho có ngày từ ngày đó trở về trước. Dùng sau khi đã đối chiếu xong sổ sách, để số liệu cũ không bị thay đổi. Muốn sửa lại thì mở khóa (xóa ngày) ở đây.</p>
+      <label class="f"><span>Khóa sổ đến hết ngày</span><input type="date" name="lock" value="${esc(sh.lockDate || '')}" max="${yd}"></label>
+      <div class="f"><span>&nbsp;</span><div class="row"><button type="button" class="btn sm ol" id="glm">Hết tháng trước</button><button type="button" class="btn sm ol" id="gyd">Hết hôm qua</button><button type="button" class="btn sm ghost" id="gclr">Bỏ khóa sổ</button></div></div>
+      ${sh.lockDate ? `<p class="span2"><span class="bdg amber">Đang khóa sổ đến hết ngày ${esc(sh.lockDate.split('-').reverse().join('/'))}</span></p>` : ''}
+      <h2 class="span2">Bán hàng</h2>
+      <label class="chk span2"><input type="checkbox" name="neg" ${sh.allowNegative !== false ? 'checked' : ''}> Cho phép bán hàng khi hết tồn kho</label>
+      <label class="chk span2"><input type="checkbox" name="lowc" ${sh.warnBelowCost !== false ? 'checked' : ''}> Cảnh báo khi bán thấp hơn giá vốn</label>
+      <div class="mfoot span2"><button class="btn pri">Lưu</button></div></form>`;
+    const f = $('#gdf');
+    $('#glm').onclick = () => { f.elements.lock.value = lastMonthEnd; }; $('#gyd').onclick = () => { f.elements.lock.value = yd; }; $('#gclr').onclick = () => { f.elements.lock.value = ''; };
+    f.onsubmit = async e => {
+      e.preventDefault(); const lock = f.elements.lock.value;
+      if (lock && lock > yd) return toast('Chỉ khóa sổ đến ngày hôm qua trở về trước', true);
+      if (lock && lock !== (sh.lockDate || '') && !await confirmBox(`Khóa sổ đến hết ngày <b>${lock.split('-').reverse().join('/')}</b>? Chứng từ trong thời gian này sẽ không sửa, hủy được nữa.`, 'Khóa sổ', false)) return;
+      await saveShop({ lockDate: lock || null, allowNegative: f.elements.neg.checked, warnBelowCost: f.elements.lowc.checked }, $('.btn.pri', f)); pageSettings(m);
+    };
   } else if (CV.tab === 'print') {
     b.innerHTML = `<form class="card fgrid" id="prf"><h2 class="span2">Mẫu in hóa đơn</h2>
       <label class="f"><span>Khổ giấy in</span><select name="paper">${[['80mm', 'Máy in nhiệt K80'], ['58mm', 'Máy in nhiệt K58'], ['A5', 'Khổ A5'], ['A4', 'Khổ A4']].map(([k, l]) => `<option value="${k}"${(sh.paper || '80mm') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
