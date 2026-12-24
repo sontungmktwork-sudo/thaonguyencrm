@@ -136,7 +136,7 @@ export const parseQty = s => { const v = parseFloat(String(s ?? '').replace(/\s|
 export const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim();
 export const match = (q, ...fields) => { const n = norm(q); if (!n) return true; const h = norm(fields.join(' ')); return n.split(/\s+/).every(w => h.includes(w)); };
 const pad = n => String(n).padStart(2, '0');
-export const dt = s => { const d = new Date(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+export const dt = s => { const d = new Date(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}\u00a0${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 export const dOnly = s => { const d = new Date(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
 export const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const shortD = s => { const [y, m, d] = String(s).split('-'); return `${d}/${m}`; };
@@ -490,7 +490,7 @@ export function listPage(m, cfg) {
     const view = l.slice(0, shown), extra = (bulk ? 1 : 0) + (star ? 1 : 0);
     const footVals = cfg.foot && l.length ? (() => { const fv = cfg.foot(l, st); return cs.map(c => fv[all.indexOf(c)]); })() : null;
     $('.lbody', m).innerHTML = l.length ? `<div class="tw"><table class="dt kv-t"><thead><tr>${bulk ? `<th class="ck"><input type="checkbox" class="ckall"${view.length && view.every(r => sel.has(r)) ? ' checked' : ''}></th>` : ''}${star ? `<th class="ck">${icon('star')}</th>` : ''}${cs.map(c => `<th class="${c.n ? 'n' : ''}">${c.t}</th>`).join('')}</tr></thead>
-      ${footVals ? `<tbody class="ftop"><tr>${extra ? `<td colspan="${extra}"></td>` : ''}${footVals.map((f, i) => `<td class="${cs[i].n ? 'n' : ''}">${f ?? ''}</td>`).join('')}</tr></tbody>` : ''}
+      ${footVals ? `<tbody class="ftop"><tr>${extra ? `<td colspan="${extra}" class="ftl">Tổng</td>` : ''}${footVals.map((f, i) => `<td class="${cs[i].n ? 'n' : ''}">${!extra && i === 0 && (f == null || f === '') ? '<span class="ftl">Tổng</span>' : f ?? ''}</td>`).join('')}</tr></tbody>` : ''}
       <tbody class="rows">${view.map((r, i) => `<tr data-i="${i}" class="click${sel.has(r) ? ' sel' : ''}${cfg.rowClass ? ' ' + cfg.rowClass(r) : ''}">${bulk ? `<td class="ck"><input type="checkbox" class="ck1"${sel.has(r) ? ' checked' : ''}></td>` : ''}${star ? `<td class="ck"><button class="starb${star.get(r) ? ' on' : ''}" aria-label="Đánh dấu">${icon('star')}</button></td>` : ''}${cs.map(c => `<td class="${c.n ? 'n' : ''}${c.c ? ' ' + c.c : ''}" data-l="${esc(c.t)}">${c.r ? c.r(r) : esc(r[c.k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
       ${l.length > shown ? `<div class="center-t pad"><button class="btn lmore">Xem thêm (${l.length - shown})</button></div>` : ''}`
       : emptyState(rows.length || st.q ? 'Không tìm thấy kết quả' : (cfg.emptyTitle || 'Chưa có dữ liệu'), cfg.empty || '');

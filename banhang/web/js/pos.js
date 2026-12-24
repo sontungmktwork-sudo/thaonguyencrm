@@ -395,7 +395,7 @@ function drawRight() {
     bindCust(el, t, () => drawRight());
     $('#popen', el).onclick = () => payModal();
   } else {
-    el.innerHTML = `${head}${custHtml(t)}${t.mode === 'giao' ? deliveryHtml(t) : ''}<div class="paybox">${payHtml(t, c)}</div>${printChk}${btn}`;
+    el.innerHTML = `${head}${custHtml(t)}${t.mode === 'giao' ? deliveryHtml(t) : ''}<div class="paybox">${payHtml(t, c)}</div><div class="payfoot">${printChk}${btn}</div>`;
     bindRight(el, t, c);
   }
   $('#posbar').innerHTML = `<button class="btn pri xl" id="pbar"${t.items.length ? '' : ' disabled'}><span>${qtyF(c.cnt)} món</span><b>${money(c.total)} đ</b><span>${dh ? 'Đặt hàng' : 'Thanh toán'} ›</span></button>`;
@@ -658,8 +658,8 @@ function drawReturnRight(t) {
       <div class="chips" id="rmth">${Object.entries(METHODS).filter(([k]) => ['tien_mat', 'chuyen_khoan', 'the', 'vi'].includes(k)).map(([k, l]) => `<button class="chip${t.method === k ? ' on' : ''}" data-m="${k}">${l}</button>`).join('')}</div>
       <input id="rnote" class="wide" placeholder="Ghi chú trả hàng" value="${esc(t.rnote || '')}">
     </div>
-    <label class="chk small"><input type="checkbox" id="pprint"${P.print ? ' checked' : ''}> In phiếu trả hàng</label>
-    <button class="btn pri xl" id="ppay"${c.cnt > 0 ? '' : ' disabled'}>${c.xchg ? (pay ? 'ĐỔI HÀNG – THU THÊM ' + money(c.net) : 'ĐỔI HÀNG') : 'TRẢ HÀNG'} <small>F9</small></button>`;
+    <div class="payfoot"><label class="chk small"><input type="checkbox" id="pprint"${P.print ? ' checked' : ''}> In phiếu trả hàng</label>
+    <button class="btn pri xl" id="ppay"${c.cnt > 0 ? '' : ' disabled'}>${c.xchg ? (pay ? 'ĐỔI HÀNG – THU THÊM ' + money(c.net) : 'ĐỔI HÀNG') : 'TRẢ HÀNG'} <small>F9</small></button></div>`;
   moneyInputs(el);
   if (!t.inv) bindCust(el, t, () => drawRight());
   $('#rfee', el).onchange = e => { t.fee = parseMoney(e.target.value); t.refund = null; save(); drawRight(); };
