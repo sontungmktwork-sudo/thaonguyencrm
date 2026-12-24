@@ -7,7 +7,7 @@ import {
 , qrUrl
 } from './core.js';
 import { addPrint, printReturn, printPurchaseReturn, printPurchase, printInvoiceA4, printDoc } from './print.js';
-import { docEditor, noPerm, pickSerials } from './goods.js';
+import { docEditor, noPerm, pickSerials, printLabels } from './goods.js';
 import { loadToPOS } from './pos.js';
 import { PO_PRE } from './promo.js';
 
@@ -19,6 +19,23 @@ const methodSel = (id, v = 'tien_mat') => `<select id="${id}">${Object.entries(M
 // ======================= HÓA ĐƠN =======================
 const HD = {};
 const custCode = id => (S.customers.find(c => c.id === id) || {}).code || '';
+// Lấy dòng hàng của nhiều hóa đơn (chia nhỏ để không quá dài)
+async function itemsOf(ids) { const out = []; for (let i = 0; i < ids.length; i += 200) out.push(...ok(await sb.from('bh_invoice_items').select('*').in('invoice_id', ids.slice(i, i + 200)).order('id'))); return out; }
+// Xuất file chi tiết: mỗi dòng là một mặt hàng trong hóa đơn (như KiotViet)
+async function exportInvoiceDetails(rows) {
+  if (!rows.length) return toast('Không có hóa đơn để xuất', true);
+  if (rows.length > 3000) return toast('Nhiều hơn 3000 hóa đơn, hãy lọc thời gian ngắn hơn', true);
+  try {
+    const items = await itemsOf(rows.map(r => r.id)), by = new Map(rows.map(r => [r.id, r]));
+    exportXlsx('chi-tiet-hoa-don', items.filter(i => by.has(i.invoice_id)).map(i => { const r = by.get(i.invoice_id); return { 'Mã hóa đơn': r.code, 'Thời gian': dt(r.created_at), 'Mã KH': custCode(r.customer_id), 'Khách hàng': r.customer_name, 'Người bán': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Hoàn thành' : 'Đã hủy', 'Mã hàng': i.code, 'Tên hàng': i.name, 'ĐVT': i.unit || '', 'Số lượng': +i.qty, 'Đơn giá': i.price, 'Giảm giá': i.discount || 0, 'Giá bán': i.price - (i.discount || 0), 'Thành tiền': Math.round((i.price - (i.discount || 0)) * i.qty), 'Ghi chú': i.note || '' }; }));
+  } catch (e) { fail(e); }
+}
+// In nhiều hóa đơn cùng lúc (mỗi hóa đơn một trang)
+async function printInvoices(rows) {
+  if (!rows.length) return toast('Chọn hóa đơn để in', true);
+  if (rows.length > 100) return toast('In tối đa 100 hóa đơn mỗi lần', true);
+  try { const items = await itemsOf(rows.map(r => r.id)); printHtml(rows.map((r, k) => `<div${k < rows.length - 1 ? ' style="page-break-after:always;break-after:page"' : ''}>${receiptHtml(r, items.filter(i => i.invoice_id === r.id))}</div>`).join(''), { size: S.shop.paper || '80mm' }); } catch (e) { fail(e); }
+}
 export async function pageInvoices(m) {
   await ensure('c');
   listPage(m, { branch: true,
@@ -28,21 +45,22 @@ export async function pageInvoices(m) {
       { k: 'kind', t: 'Loại hóa đơn', type: 'pills', def: '', options: [['', 'Tất cả'], ['thuong', 'Bán thường'], ['giao', 'Bán giao hàng'], ['no', 'Còn nợ']] },
       { k: 'method', t: 'Phương thức thanh toán', type: 'select', def: '', options: [['', 'Chọn phương thức thanh toán'], ...Object.entries(METHODS)] },
       { k: 'staff', t: 'Người bán', type: 'select', def: '', options: [['', 'Chọn người bán'], ...S.staff.map(x => [x.username, x.name])] },
+      { k: 'ret', t: 'Trả hàng', type: 'pills', def: '', options: [['', 'Tất cả'], ['co', 'Có trả hàng'], ['khong', 'Không trả hàng']] },
       { k: 'cust', t: 'Khách hàng', type: 'text', def: '', placeholder: 'Theo mã, tên, số điện thoại' }],
-    actions: `<a class="btn ol" href="#/banhang">+ Tạo mới</a><button class="btn ol" id="hx">${icon('download')} Xuất file</button>`,
+    actions: `<a class="btn ol" href="#/banhang">+ Tạo mới</a><button class="btn ol" id="hx">${icon('download')} Xuất file</button><button class="btn ol" id="hxd">${icon('download')} Xuất file chi tiết</button>`,
     load: async st => ok(await sb.from('bh_invoices').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(5000)),
     keys: r => [r.code, r.note],
-    filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (!st.method || r.method === st.method) && (!st.staff || r.staff === st.staff)
+    filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (!st.method || r.method === st.method) && (!st.staff || r.staff === st.staff) && (!st.ret || (st.ret === 'co') === (+r.returned > 0))
       && (st.kind !== 'thuong' || !r.delivery) && (st.kind !== 'giao' || r.delivery) && (st.kind !== 'no' || (r.status === 'done' && r.total - r.paid - (r.cod_collected ? 0 : r.cod) > 0))
       && (!st.cust || match(st.cust, r.customer_name, custCode(r.customer_id), (S.customers.find(c => c.id === r.customer_id) || {}).phone || ''))),
-    star: null, bulk: [{ t: 'Xuất file đã chọn', fn: rows => exportXlsx('hoa-don-da-chon', rows.map(r => ({ 'Mã hóa đơn': r.code, 'Thời gian': dt(r.created_at), 'Khách hàng': r.customer_name, 'Khách cần trả': r.total, 'Khách đã trả': r.paid }))) }],
+    star: null, bulk: [{ t: 'In hóa đơn', fn: rows => printInvoices(rows) }, { t: 'Xuất file chi tiết', fn: rows => exportInvoiceDetails(rows) }, { t: 'Xuất file đã chọn', fn: rows => exportXlsx('hoa-don-da-chon', rows.map(r => ({ 'Mã hóa đơn': r.code, 'Thời gian': dt(r.created_at), 'Khách hàng': r.customer_name, 'Khách cần trả': r.total, 'Khách đã trả': r.paid }))) }],
     cols: () => [{ t: 'Mã hóa đơn', r: r => esc(r.code) }, { t: 'Thời gian', r: r => dt(r.created_at) }, { t: 'Mã KH', r: r => esc(custCode(r.customer_id)) }, { t: 'Khách hàng', r: r => esc(r.customer_name) },
       { t: 'Tổng tiền hàng', n: 1, r: r => money(r.subtotal) }, { t: 'Giảm giá', n: 1, r: r => money(r.discount) }, { t: 'Phí giao hàng', n: 1, hide: 1, r: r => money(r.ship_fee) }, { t: 'Khách cần trả', n: 1, r: r => money(r.total) }, { t: 'Khách đã trả', n: 1, r: r => money(r.paid) }, { t: 'Còn nợ', n: 1, r: r => { const o = r.status === 'done' ? r.total - r.paid - (r.cod_collected ? 0 : r.cod || 0) : 0; return o > 0 ? `<b class="red">${money(o)}</b>` : '<span class="mute">0</span>'; } },
       { t: 'Người bán', hide: 1, r: r => esc(nameOf(r.staff)) }, { t: 'Trạng thái', r: r => stBadge(r.status) + (r.delivery ? ' ' + badge((DST[r.delivery_status] || ['Giao hàng'])[0], (DST[r.delivery_status] || [])[1]) : '') }],
     foot: l => { const d = l.filter(r => r.status === 'done'); return ['', '', '', '', money(sumBy(d, r => r.subtotal)), money(sumBy(d, r => r.discount)), money(sumBy(d, r => r.ship_fee)), money(sumBy(d, r => r.total)), money(sumBy(d, r => r.paid)), money(sumBy(d, r => Math.max(0, r.total - r.paid - (r.cod_collected ? 0 : r.cod || 0)))), '', '']; },
     empty: can('lichsu') ? 'Không tìm thấy hóa đơn nào phù hợp trong thời gian này.' : 'Không có hóa đơn. Tài khoản của bạn chỉ xem được hóa đơn trong hôm nay.',
     detail: (r, box, reload) => invoiceDetail(r.id, box, reload),
-    bind: (root, api) => { $('#hx', root).onclick = () => exportXlsx('danh-sach-hoa-don', api.list().map(r => ({ 'Mã hóa đơn': r.code, 'Thời gian': dt(r.created_at), 'Mã KH': custCode(r.customer_id), 'Khách hàng': r.customer_name, 'Tổng tiền hàng': r.subtotal, 'Giảm giá': r.discount, 'Phí giao hàng': r.ship_fee, 'Khách cần trả': r.total, 'Khách đã trả': r.paid, 'Thu hộ (COD)': r.cod, 'Phương thức': METHODS[r.method], 'Người bán': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Hoàn thành' : 'Đã hủy', 'Ghi chú': r.note }))); }
+    bind: (root, api) => { $('#hxd', root).onclick = () => exportInvoiceDetails(api.list()); $('#hx', root).onclick = () => exportXlsx('danh-sach-hoa-don', api.list().map(r => ({ 'Mã hóa đơn': r.code, 'Thời gian': dt(r.created_at), 'Mã KH': custCode(r.customer_id), 'Khách hàng': r.customer_name, 'Tổng tiền hàng': r.subtotal, 'Giảm giá': r.discount, 'Phí giao hàng': r.ship_fee, 'Khách cần trả': r.total, 'Khách đã trả': r.paid, 'Thu hộ (COD)': r.cod, 'Phương thức': METHODS[r.method], 'Người bán': nameOf(r.staff), 'Trạng thái': r.status === 'done' ? 'Hoàn thành' : 'Đã hủy', 'Ghi chú': r.note }))); }
   });
 }
 export async function invoiceDetail(id, box, after) {
@@ -486,11 +504,12 @@ export async function purchaseDetail(r, box, after) {
       const l = ok(await sb.from('bh_cash').select('*').eq('ref', r.code).order('created_at'));
       el.innerHTML = table(l, [{ t: 'Mã phiếu', r: c => `<b>${esc(c.code)}</b>` }, { t: 'Thời gian', r: c => dt(c.created_at) }, { t: 'Người tạo', r: c => esc(nameOf(c.staff)) }, { t: 'Phương thức', r: c => esc(methodName(c.method)) }, { t: 'Trạng thái', r: c => stBadge(c.status === 'cancelled' ? 'cancelled' : 'done') }, { t: 'Tiền chi', n: 1, r: c => money(c.amount) }], { empty: 'Chưa trả tiền cho phiếu này' }).html;
     }]],
-    actions: `<button class="btn" data-a="pr">${icon('print')} In</button><button class="btn" data-a="prw">${icon('download')} File Word</button><button class="btn" data-a="xf">${icon('download')} Xuất file</button><button class="btn" data-a="cp">Sao chép</button>` + (r.status === 'done' ? `${owe > 0 ? `<button class="btn pri" data-a="pay">Thanh toán</button>` : ''}<button class="btn" data-a="thn">Trả hàng nhập</button><button class="btn danger ghost" data-a="huy">Hủy</button>` : ''),
+    actions: `<button class="btn" data-a="pr">${icon('print')} In</button><button class="btn" data-a="prw">${icon('download')} File Word</button><button class="btn" data-a="xf">${icon('download')} Xuất file</button><button class="btn" data-a="lbl">${icon('print')} In tem mã</button><button class="btn" data-a="cp">Sao chép</button>` + (r.status === 'done' ? `${owe > 0 ? `<button class="btn pri" data-a="pay">Thanh toán</button>` : ''}<button class="btn" data-a="thn">Trả hàng nhập</button><button class="btn danger ghost" data-a="huy">Hủy</button>` : ''),
     bind: el => {
       $('.dact [data-a=pr]', el).onclick = async () => printPurchase(await withOldDebt({ ...r }, 'ncc'), items);
       const pw = $('.dact [data-a=prw]', el); if (pw) pw.onclick = async () => { try { await printPurchase(await withOldDebt({ ...r }, 'ncc'), items, { docx: true, fileName: 'Phieu-nhap-' + r.code }); } catch (e) { fail(e); } };
       $('.dact [data-a=xf]', el).onclick = () => exportXlsx('phieu-nhap-' + r.code, items.map(i => ({ 'Mã hàng': i.code, 'Tên hàng': i.name, 'Đơn vị': i.unit || '', 'Số lượng': +i.qty, 'Đơn giá': i.price ?? i.cost, 'Giảm giá': i.discount || 0, 'Giá nhập': i.cost, 'Thành tiền': i.cost * i.qty, 'Ghi chú': i.note || '' })));
+      $('.dact [data-a=lbl]', el).onclick = async () => { await ensure('p'); const q = {}; items.forEach(i => { if (i.product_id) q[i.product_id] = (q[i.product_id] || 0) + +i.qty; }); printLabels(Object.keys(q).map(id => S.products.find(p => p.id === +id)).filter(Boolean), p => q[p.id]); };
       $('.dact [data-a=cp]', el).onclick = () => { closeIfModal(el); PRE.copy = { sup: r.supplier_id, note: '', items: items.filter(i => i.product_id).map(i => ({ product_id: i.product_id, qty: +i.qty, cost: i.price ?? i.cost, disc: i.discount || 0, note: i.note || '' })) }; location.hash = '#/nhaphang?new=1'; };
       if (r.status !== 'done') return;
       const pb = $('.dact [data-a=pay]', el); if (pb) pb.onclick = () => purchasePay(r, () => { closeIfModal(el); after && after(); });

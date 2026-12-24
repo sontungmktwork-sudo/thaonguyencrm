@@ -354,20 +354,46 @@ export async function productForm(p, after, kind = 'hang', copyFrom = null) {
   const s2 = $('#psave2', sh); if (s2) s2.onclick = e => save(e.target, true);
 }
 // In tem mã vạch (khổ 2 tem / hàng, giấy decal)
-export async function printLabels(rows) {
-  const sh = openModal(`${modalHead('In tem mã', rows.length + ' mặt hàng')}<label class="f"><span>Số tem mỗi hàng</span><input id="lbn" value="1" inputmode="numeric"></label>
-    <label class="f"><span>Khổ tem</span><select id="lbs"><option value="2">2 tem / hàng (khổ 72mm)</option><option value="3">3 tem / hàng (khổ 105mm)</option><option value="1">1 tem (khổ 50x30mm)</option></select></label>
-    <label class="chk"><input type="checkbox" id="lbp" checked> In giá bán</label><label class="chk"><input type="checkbox" id="lbshop" checked> In tên cửa hàng</label>
-    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="lbok">${icon('print')} In tem</button></div>`);
+// In tem mã (như KiotViet): chọn khổ giấy (giấy cuộn hoặc decal A4), số tem từng hàng, nội dung in
+const PAPERS = {
+  r2: { t: 'Giấy cuộn 2 tem / hàng (khổ 72mm, tem 35x22mm)', page: '72mm auto', w: 35, h: 22, cols: 2, m: '1mm' },
+  r3: { t: 'Giấy cuộn 3 tem / hàng (khổ 105mm, tem 33x22mm)', page: '105mm auto', w: 33, h: 22, cols: 3, m: '1mm' },
+  t5030: { t: 'Tem lẻ 50x30mm', page: '50mm 30mm', w: 50, h: 28, cols: 1, m: '1mm' },
+  t4030: { t: 'Tem lẻ 40x30mm', page: '40mm 30mm', w: 40, h: 28, cols: 1, m: '1mm' },
+  a65: { t: 'Giấy decal A4 – 65 tem (5 x 13, tem 38x21mm)', page: 'A4', w: 38.1, h: 21.2, cols: 5, rows: 13, gap: 2.5, m: '10.7mm 4.6mm' },
+  a24: { t: 'Giấy decal A4 – 24 tem (3 x 8, tem 64x34mm)', page: 'A4', w: 64, h: 33.9, cols: 3, rows: 8, gap: 2.5, m: '13mm 7mm' }
+};
+export async function printLabels(rows, qtyOf) {
+  rows = rows.filter(Boolean);
+  if (!rows.length) return toast('Chưa có hàng để in tem', true);
+  const last = (() => { try { return JSON.parse(localStorage.getItem('tnbh-label') || '{}'); } catch (e) { return {}; } })();
+  const Q = new Map(rows.map(p => [p.id, Math.max(1, Math.round(qtyOf ? +qtyOf(p) || 1 : 1))]));
+  const sh = openModal(`${modalHead('In tem mã', rows.length + ' mặt hàng')}
+    <div class="fgrid"><label class="f span2"><span>Khổ giấy</span><select id="lbs">${Object.entries(PAPERS).map(([k, v]) => `<option value="${k}"${(last.paper || 'r2') === k ? ' selected' : ''}>${v.t}</option>`).join('')}</select></label>
+    <div class="f span2"><span>Nội dung in trên tem</span><div class="row wrap"><label class="chk"><input type="checkbox" id="lbshop"${last.shop !== false ? ' checked' : ''}> Tên cửa hàng</label><label class="chk"><input type="checkbox" id="lbp"${last.price !== false ? ' checked' : ''}> Giá bán</label><label class="chk"><input type="checkbox" id="lbu"${last.unit ? ' checked' : ''}> Đơn vị tính</label></div></div></div>
+    <div class="row" style="gap:6px;margin:6px 0"><span class="mute">Số tem mỗi hàng:</span><input id="lball" class="sm" style="width:70px" inputmode="numeric" placeholder="vd: 5"><button type="button" class="btn sm ol" id="lbset">Áp dụng cho tất cả</button>${qtyOf ? '<span class="mute small">(mặc định = số lượng trên phiếu)</span>' : ''}</div>
+    <div class="tw" style="max-height:40vh;overflow:auto"><table class="dt"><thead><tr><th>Hàng hóa</th><th class="n">Giá bán</th><th class="n">Số tem</th></tr></thead><tbody>${rows.map(p => `<tr><td>${esc(p.name)}<div class="mute small">${esc(p.barcode || p.code)}</div></td><td class="n">${money(p.price)}</td><td class="n"><input class="sm lbq" data-id="${p.id}" style="width:70px" inputmode="numeric" value="${Q.get(p.id)}"></td></tr>`).join('')}</tbody></table></div>
+    <p class="mute small" id="lbtot"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="lbok">${icon('print')} In tem</button></div>`, { wide: true });
+  const tot = () => { const n = $$('.lbq', sh).reduce((a, i) => a + Math.max(0, parseInt(i.value) || 0), 0), pp = PAPERS[$('#lbs', sh).value]; $('#lbtot', sh).textContent = `Tổng ${n} tem` + (pp.rows ? ` · khoảng ${Math.ceil(n / (pp.cols * pp.rows))} tờ A4` : ''); };
+  $$('.lbq', sh).forEach(i => i.oninput = tot); $('#lbs', sh).onchange = tot; tot();
+  $('#lbset', sh).onclick = () => { const v = Math.max(0, parseInt($('#lball', sh).value) || 0); $$('.lbq', sh).forEach(i => { i.value = v; }); tot(); };
   $('#lbok', sh).onclick = async () => {
     await loadScript('https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js');
-    const n = Math.max(1, Math.min(200, parseInt($('#lbn', sh).value) || 1)), per = +$('#lbs', sh).value, price = $('#lbp', sh).checked, shop = $('#lbshop', sh).checked;
-    const labels = rows.flatMap(p => Array(n).fill(p));
-    const svg = code => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); try { window.JsBarcode(el, code, { format: 'CODE128', height: 34, width: 1.4, fontSize: 11, margin: 0, displayValue: true }); } catch (e) { return ''; } return el.outerHTML; };
-    const w = per === 1 ? '50mm' : per === 2 ? '35mm' : '33mm';
-    const body = `<style>@page{size:${per === 1 ? '50mm 30mm' : per === 2 ? '72mm auto' : '105mm auto'};margin:1mm}body{width:auto!important}.lb{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;width:${w};height:${per === 1 ? '28mm' : '22mm'};overflow:hidden;text-align:center;font-size:9px;vertical-align:top;margin:0 .5mm 1mm;page-break-inside:avoid}.lb b{font-size:9.5px;line-height:1.15;max-height:2.3em;overflow:hidden}.lb svg{max-width:100%;height:auto}.pr{font-weight:700;font-size:11px}</style>`
-      + labels.map(p => `<div class="lb">${shop ? `<div>${esc(S.shop.name || '')}</div>` : ''}<b>${esc(p.name)}</b>${svg(p.barcode || p.code)}${price ? `<div class="pr">${money(p.price)} đ</div>` : ''}</div>`).join('');
-    closeModal(); printHtml(body, { size: 'label' });
+    const k = $('#lbs', sh).value, pp = PAPERS[k], price = $('#lbp', sh).checked, shop = $('#lbshop', sh).checked, unit = $('#lbu', sh).checked;
+    try { localStorage.setItem('tnbh-label', JSON.stringify({ paper: k, price, shop, unit })); } catch (e) { /* bỏ qua */ }
+    const labels = rows.flatMap(p => Array(Math.min(500, Math.max(0, parseInt($(`.lbq[data-id="${p.id}"]`, sh).value) || 0))).fill(p));
+    if (!labels.length) return toast('Số tem đang là 0', true);
+    const big = pp.h >= 30, bh = big ? 40 : pp.h >= 25 ? 30 : 26;
+    const svg = code => { const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); try { window.JsBarcode(el, code, { format: 'CODE128', height: bh, width: pp.w >= 50 ? 1.6 : 1.3, fontSize: 10, margin: 0, displayValue: true }); } catch (e) { return ''; } return el.outerHTML; };
+    const one = p => `<div class="lb">${shop ? `<div class="sh">${esc(S.shop.name || '')}</div>` : ''}<b>${esc(p.name)}</b>${svg(p.barcode || p.code)}${price ? `<div class="pr">${money(p.price)} đ${unit && p.unit ? ' / ' + esc(p.unit) : ''}</div>` : unit && p.unit ? `<div>${esc(p.unit)}</div>` : ''}</div>`;
+    const css = `<style>@page{size:${pp.page};margin:${pp.m}}body{width:auto!important;margin:0}
+      .lb{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;width:${pp.w}mm;height:${pp.h}mm;overflow:hidden;text-align:center;font-size:${big ? 10 : 8.5}px;vertical-align:top;padding:.6mm;page-break-inside:avoid}
+      .lb b{font-size:${big ? 11 : 9}px;line-height:1.15;max-height:2.3em;overflow:hidden}.lb .sh{font-size:${big ? 9 : 7.5}px}.lb svg{max-width:100%;height:auto}.pr{font-weight:700;font-size:${big ? 13 : 10.5}px}
+      ${pp.rows ? `.pg{display:grid;grid-template-columns:repeat(${pp.cols},${pp.w}mm);grid-auto-rows:${pp.h}mm;column-gap:${pp.gap}mm;page-break-after:always;break-after:page}.pg:last-child{page-break-after:auto}` : `.row1{display:flex;gap:${pp.cols > 1 ? 1 : 0}mm;margin-bottom:${pp.cols > 1 ? 1 : 0}mm;page-break-inside:avoid}${pp.cols === 1 ? '.lb{page-break-after:always}' : ''}`}</style>`;
+    let body = '';
+    if (pp.rows) { const per = pp.cols * pp.rows; for (let i = 0; i < labels.length; i += per) body += `<div class="pg">${labels.slice(i, i + per).map(one).join('')}</div>`; }
+    else for (let i = 0; i < labels.length; i += pp.cols) body += `<div class="row1">${labels.slice(i, i + pp.cols).map(one).join('')}</div>`;
+    closeModal(); printHtml(css + body, { size: 'label' });
   };
 }
 
