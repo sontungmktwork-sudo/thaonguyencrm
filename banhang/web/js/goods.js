@@ -397,6 +397,37 @@ export async function printLabels(rows, qtyOf) {
   };
 }
 
+// Áp dụng công thức giá cho nhiều hàng (như KiotViet): giá mới = giá gốc ± X (VND hoặc %), làm tròn
+async function priceFormula(list, books, items, after) {
+  const gv = can('gia_von');
+  const sh = openModal(`${modalHead('Áp dụng công thức giá', list.length + ' hàng hóa đang hiện trong danh sách')}
+    <div class="fgrid"><label class="f"><span>Cập nhật giá cho</span><select id="fxt"><option value="">Giá chung (giá bán)</option>${books.map(b => `<option value="${b.id}">Bảng giá: ${esc(b.name)}</option>`).join('')}</select></label>
+    <label class="f"><span>Tính từ</span><select id="fxb"><option value="price">Giá chung</option>${gv ? '<option value="cost">Giá vốn</option><option value="last">Giá nhập lần cuối</option>' : ''}${books.map(b => `<option value="b${b.id}">${esc(b.name)}</option>`).join('')}</select></label>
+    <div class="f span2"><span>Công thức</span><div class="row"><select id="fxo" style="width:70px"><option value="+">+</option><option value="-">−</option></select><input id="fxv" class="grow" inputmode="decimal" placeholder="vd: 20"><select id="fxu" style="width:90px"><option value="pct">%</option><option value="vnd">VND</option></select></div></div>
+    <label class="f"><span>Làm tròn</span><select id="fxr"><option value="1">Không làm tròn</option><option value="100">Đến 100đ</option><option value="500">Đến 500đ</option><option value="1000" selected>Đến 1.000đ</option><option value="5000">Đến 5.000đ</option></select></label>
+    <label class="chk"><input type="checkbox" id="fxz" checked> Bỏ qua hàng có giá gốc bằng 0</label></div>
+    <div id="fxp" class="mute small"></div><p class="err" id="fxerr"></p>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="fxok">Áp dụng</button></div>`, { wide: true });
+  let last = null;
+  const baseOf = async (p, k) => { if (k === 'price') return p.price; if (k === 'cost') return p.cost; if (k === 'last') { if (!last) { last = {}; try { const r = ok(await sb.from('bh_purchase_items').select('product_id,cost,purchase_id').in('product_id', list.map(x => x.id)).order('purchase_id', { ascending: false }).limit(20000)); r.forEach(x => { if (last[x.product_id] == null) last[x.product_id] = x.cost; }); } catch (e) { /* bỏ qua */ } } return last[p.id] ?? 0; }
+    const b = +k.slice(1), x = items.find(i => i.pricebook_id === b && i.product_id === p.id); return x ? x.price : p.price; };
+  const calc = async () => {
+    const k = $('#fxb', sh).value, v = parseFloat(String($('#fxv', sh).value).replace(/[^0-9.,]/g, '').replace(',', '.')) || 0, pct = $('#fxu', sh).value === 'pct', sg = $('#fxo', sh).value === '-' ? -1 : 1, r = +$('#fxr', sh).value, skip = $('#fxz', sh).checked;
+    const out = [];
+    for (const p of list) { const b0 = await baseOf(p, k); if (skip && !b0) continue; let n = pct ? b0 * (1 + sg * v / 100) : b0 + sg * v; n = Math.max(0, Math.round(n / r) * r); out.push({ p, old: b0, price: n }); }
+    return out;
+  };
+  const prev = async () => { const o = await calc(); $('#fxp', sh).innerHTML = o.length ? `Sẽ cập nhật <b>${o.length}</b> hàng. Ví dụ: ${o.slice(0, 3).map(x => `${esc(x.p.name)}: ${money(x.old)} → <b>${money(x.price)}</b>`).join('; ')}` : 'Không có hàng nào để cập nhật'; };
+  $$('select,input', sh).forEach(i => { i.oninput = prev; i.onchange = prev; }); prev();
+  $('#fxok', sh).onclick = async e => {
+    const o = await calc(); if (!o.length) return;
+    const tb = $('#fxt', sh).value;
+    if (!await confirmBox(`Cập nhật <b>${o.length}</b> giá ${tb ? 'trong bảng giá' : 'bán chung'}?`, 'Cập nhật', false)) return;
+    busy(e.target, true);
+    try { let n = 0; for (let i = 0; i < o.length; i += 2000) n += await rpc('bh_price_bulk', { p: { pricebook_id: tb ? +tb : null, rows: o.slice(i, i + 2000).map(x => ({ id: x.p.id, price: x.price })) } }); closeModal(); toast(`Đã cập nhật ${n} giá`); await loadProducts(); after(); }
+    catch (er) { $('#fxerr', sh).textContent = er.message; busy(e.target, false); }
+  };
+}
 // Nhập hàng hóa từ Excel: file mẫu của phần mềm, hoặc file "Xuất file" danh sách hàng hóa của KiotViet
 function importProducts(after) {
   const sh = openModal(`${modalHead('Nhập hàng hóa từ file dữ liệu')}
@@ -482,7 +513,8 @@ export async function pagePrices(m) {
     filter: (rows, st) => rows.filter(p => !st.cat || String(p.category_id) === st.cat),
     cols: () => [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên hàng', r: p => esc(p.name) }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: p => money(p.cost) }] : []), { t: 'Giá chung', n: 1, r: p => `<input class="sm money pgen" data-p="${p.id}" value="${money(p.price)}">` },
       ...books.filter(b => TG.sel.includes(String(b.id))).map(b => ({ t: esc(b.name), n: 1, r: p => { const v = priceOf(b.id, p.id); return `<input class="sm money pbi" data-b="${b.id}" data-p="${p.id}" value="${v == null ? '' : money(v)}" placeholder="${money(p.price)}">`; } }))],
-    top: `<p class="mute small">Gõ giá rồi bấm Enter hoặc bấm ra ngoài để lưu. Để trống ô bảng giá = dùng giá chung. Khi bán, chọn bảng giá ở màn hình bán hàng.</p>`,
+    actions: `<button class="btn pri" id="pfx">Áp dụng công thức giá</button>`,
+    top: `<p class="mute small">Gõ giá rồi bấm Enter hoặc bấm ra ngoài để lưu. Để trống ô bảng giá = dùng giá chung. Khi bán, chọn bảng giá ở màn hình bán hàng (khách thuộc nhóm được gán bảng giá sẽ tự chuyển sang bảng giá đó).</p>`,
     after: el => {
       moneyInputs(el);
       $$('.pgen', el).forEach(i => i.onchange = async () => { const p = S.products.find(x => x.id === +i.dataset.p); try { ok(await sb.from('bh_products').update({ price: parseMoney(i.value) }).eq('id', p.id)); p.price = parseMoney(i.value); i.classList.add('saved'); } catch (e) { fail(e); } });
@@ -499,22 +531,30 @@ export async function pagePrices(m) {
     bind: (root, api) => {
       $$('.pbsel', root).forEach(c => c.onchange = () => { TG.sel = $$('.pbsel:checked', root).map(x => x.value); pagePrices(m); });
       $('#pbadd', root).onclick = () => bookForm(null, () => { TG.sel = null; pagePrices(m); });
+      $('#pfx', root).onclick = () => priceFormula(api.list(), books, items, () => pagePrices(m));
       $$('[data-ren]', root).forEach(b => b.onclick = e => { e.preventDefault(); bookForm(books.find(x => x.id === +b.dataset.ren), () => pagePrices(m)); });
       void api;
     }
   });
 }
-function bookForm(b, after) {
+async function bookForm(b, after) {
+  let groups = []; try { groups = [...new Set([...ok(await sb.from('bh_customer_groups').select('name')).map(x => x.name), ...(S.customers || []).map(c => c.grp).filter(Boolean)])].sort(); } catch (e) { /* bỏ qua */ }
+  const loc = v => v ? new Date(new Date(v).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '', bg = (b && b.groups) || [];
   const sh = openModal(`${modalHead(b ? 'Sửa bảng giá' : 'Tạo bảng giá')}<label class="f"><span>Tên bảng giá</span><input id="bn" value="${esc(b ? b.name : '')}" placeholder="vd: Giá sỉ, Giá khách VIP"></label>
+    <div class="row"><label class="f grow"><span>Hiệu lực từ</span><input type="datetime-local" id="bfs" value="${loc(b && b.start_at)}"></label><label class="f grow"><span>Đến</span><input type="datetime-local" id="bfe" value="${loc(b && b.end_at)}"></label></div>
+    <label class="chk"><input type="checkbox" id="bac" ${!b || b.active !== false ? 'checked' : ''}> Đang áp dụng</label>
+    <div class="f"><span>Nhóm khách hàng dùng bảng giá này (tự chọn khi bán cho khách trong nhóm)</span><div class="pills wrap" id="bgr">${groups.map(x => `<button type="button" class="pill${bg.includes(x) ? ' on' : ''}" data-v="${esc(x)}">${esc(x)}</button>`).join('') || '<span class="mute small">Chưa có nhóm khách hàng</span>'}</div></div>
     ${b ? '' : `<label class="f"><span>Giá khởi tạo</span><select id="bi"><option value="">Để trống (dùng giá chung)</option><option value="price">Bằng giá chung</option>${can('gia_von') ? '<option value="cost">Bằng giá vốn</option>' : ''}</select></label>`}
     <p class="err" id="berr"></p><div class="mfoot">${b ? '<button class="btn danger ghost" id="bdel">Xóa bảng giá</button>' : ''}<button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="bok">Lưu</button></div>`);
+  $$('#bgr .pill', sh).forEach(x => x.onclick = () => x.classList.toggle('on'));
   $('#bok', sh).onclick = async e => {
     const n = $('#bn', sh).value.trim(); if (!n) { $('#berr', sh).textContent = 'Nhập tên bảng giá'; return; }
+    const meta = { name: n, active: $('#bac', sh).checked, start_at: $('#bfs', sh).value ? new Date($('#bfs', sh).value).toISOString() : null, end_at: $('#bfe', sh).value ? new Date($('#bfe', sh).value).toISOString() : null, groups: $$('#bgr .pill.on', sh).map(x => x.dataset.v) };
     busy(e.target, true);
     try {
-      if (b) ok(await sb.from('bh_pricebooks').update({ name: n }).eq('id', b.id));
+      if (b) ok(await sb.from('bh_pricebooks').update(meta).eq('id', b.id));
       else {
-        const nb = ok(await sb.from('bh_pricebooks').insert({ name: n }).select().single()); const how = $('#bi', sh).value;
+        const nb = ok(await sb.from('bh_pricebooks').insert(meta).select().single()); const how = $('#bi', sh).value;
         if (how) { const rows = S.products.map(p => ({ pricebook_id: nb.id, product_id: p.id, price: how === 'cost' ? p.cost : p.price })); for (let i = 0; i < rows.length; i += 500) ok(await sb.from('bh_pricebook_items').insert(rows.slice(i, i + 500))); }
       }
       closeModal(); toast('Đã lưu bảng giá'); after();

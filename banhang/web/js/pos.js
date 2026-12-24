@@ -61,6 +61,8 @@ function refreshPromo() {
     } catch (e) { console.error(e); PV.set(t, { sig }); }
   }, 250);
 }
+// Bảng giá theo nhóm khách hàng (còn hiệu lực)
+const groupBook = c => { if (!c || !c.grp) return null; const now = Date.now(); const b = PB.find(x => (x.groups || []).includes(c.grp) && (!x.start_at || new Date(x.start_at) <= now) && (!x.end_at || new Date(x.end_at) >= now)); return b ? b.id : null; };
 const priceFor = (p, t) => { const x = t.pricebook ? PBI.find(i => i.pricebook_id === t.pricebook && i.product_id === p.id) : null; return x ? x.price : p.price; };
 
 // Đưa phiếu đặt hàng vào màn hình bán hàng (gọi từ trang Đặt hàng)
@@ -416,7 +418,7 @@ function bindCust(el, t, redraw) {
     sub: x => `${esc(x.phone || '')}${x.phone ? ' · ' : ''}Nợ: <b class="${x.debt > 0 ? 'red' : 'mute'}">${money(x.debt || 0)}</b>`,
     action: { label: 'Lịch sử', fn: x => import('./partners.js').then(m => m.customerCard(x.id, 'hist')) },
     extra: '+ Thêm khách hàng mới', onExtra: v => quickCustomer(v, redraw),
-    onPick: x => { t.customer = x.id; if (x.pricebook_id && x.pricebook_id !== t.pricebook) setPricebook(t, x.pricebook_id); if (t.mode === 'giao') { t.delivery.receiver = t.delivery.receiver || x.name; t.delivery.phone = t.delivery.phone || x.phone; t.delivery.address = t.delivery.address || x.address; } save(); drawCart(); redraw(); } });
+    onPick: x => { t.customer = x.id; const gpb = x.pricebook_id || groupBook(x); if (gpb && gpb !== t.pricebook) { setPricebook(t, gpb); if (!x.pricebook_id) toast('Đã chuyển sang bảng giá ' + ((PB.find(b => b.id === gpb) || {}).name || '') + ' của nhóm ' + x.grp); } if (t.mode === 'giao') { t.delivery.receiver = t.delivery.receiver || x.name; t.delivery.phone = t.delivery.phone || x.phone; t.delivery.address = t.delivery.address || x.address; } save(); drawCart(); redraw(); } });
   const ca = $('#cadd', el); if (ca) ca.onclick = () => quickCustomer('', redraw);
 }
 function bindRight(el, t, c, rerender) {
