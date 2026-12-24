@@ -253,6 +253,11 @@ export async function pageSettings(m) {
       <h2 class="span2">Bán hàng</h2>
       <label class="chk span2"><input type="checkbox" name="neg" ${sh.allowNegative !== false ? 'checked' : ''}> Cho phép bán hàng khi hết tồn kho</label>
       <label class="chk span2"><input type="checkbox" name="lowc" ${sh.warnBelowCost !== false ? 'checked' : ''}> Cảnh báo khi bán thấp hơn giá vốn</label>
+      <h2 class="span2">Bảo hành</h2>
+      <label class="f span2"><span>Điều kiện bảo hành in trên phiếu bảo hành</span><textarea name="wnote" rows="2" placeholder="Bảo hành theo tiêu chuẩn của nhà sản xuất…">${esc(sh.warrantyNote || '')}</textarea></label>
+      <h2 class="span2">Công nợ khách hàng</h2>
+      <label class="f"><span>Số ngày được nợ mặc định</span><input name="ddays" inputmode="numeric" value="${sh.debtDays || ''}" placeholder="vd: 30 (trống = không nhắc)"></label>
+      <p class="mute small span2">Khách nợ lâu hơn số ngày này sẽ được nhắc ở Tổng quan và khi bán hàng cho khách đó. Từng khách có thể đặt số ngày riêng trong hồ sơ khách hàng.</p>
       <div class="mfoot span2"><button class="btn pri">Lưu</button></div></form>
       <form class="card" id="dlf"><h2>Giới hạn giảm giá của nhân viên</h2><p class="mute small">Mức giảm giá tay tối đa trên mỗi hóa đơn (gồm giảm giá từng dòng hàng, sửa giá thấp hơn và giảm giá hóa đơn; không tính khuyến mại tự động). Để trống = không giới hạn. Chủ cửa hàng và quản lý không bị giới hạn. Nhân viên phải có quyền "Sửa giá, giảm giá" thì mới giảm được.</p>
       <div class="tw"><table class="dt"><thead><tr><th>Nhân viên</th><th class="n">Tối đa (% hóa đơn)</th><th class="n">Tối đa (đồng / hóa đơn)</th></tr></thead><tbody id="dlb"><tr><td colspan="3" class="mute">Đang tải…</td></tr></tbody></table></div>
@@ -272,7 +277,7 @@ export async function pageSettings(m) {
       e.preventDefault(); const lock = f.elements.lock.value;
       if (lock && lock > yd) return toast('Chỉ khóa sổ đến ngày hôm qua trở về trước', true);
       if (lock && lock !== (sh.lockDate || '') && !await confirmBox(`Khóa sổ đến hết ngày <b>${lock.split('-').reverse().join('/')}</b>? Chứng từ trong thời gian này sẽ không sửa, hủy được nữa.`, 'Khóa sổ', false)) return;
-      await saveShop({ lockDate: lock || null, allowNegative: f.elements.neg.checked, warnBelowCost: f.elements.lowc.checked }, $('.btn.pri', f)); pageSettings(m);
+      await saveShop({ lockDate: lock || null, allowNegative: f.elements.neg.checked, warnBelowCost: f.elements.lowc.checked, debtDays: Math.max(0, parseInt(f.elements.ddays.value) || 0) || null, warrantyNote: f.elements.wnote.value.trim() }, $('.btn.pri', f)); pageSettings(m);
     };
   } else if (CV.tab === 'print') {
     b.innerHTML = `<form class="card fgrid" id="prf"><h2 class="span2">Mẫu in hóa đơn</h2>

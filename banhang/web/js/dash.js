@@ -77,20 +77,24 @@ export async function pageDashboard(m) {
     try { await ensure('c'); } catch (e) { /* bỏ qua */ }
     const cnt = q => q.then(r => r.count || 0).catch(() => 0), head = t => sb.from(t).select('id', { count: 'exact', head: true });
     const md = new Date(Date.now() + 7 * 3600e3).toISOString().slice(5, 10), soon = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
-    const [ord, ship, cod, drafts, po, tr, lots] = await Promise.all([
+    const [ord, ship, cod, drafts, po, tr, lots, od, wexp] = await Promise.all([
       can('dathang') ? cnt(head('bh_orders').in('status', ['tam', 'xac_nhan'])) : 0,
       can('giao') ? cnt(head('bh_invoices').eq('status', 'done').in('delivery_status', ['cho_lay', 'dang_giao'])) : 0,
       can('giao') ? cnt(head('bh_invoices').eq('status', 'done').eq('delivery_status', 'thanh_cong').gt('cod', 0).eq('cod_collected', false)) : 0,
       sb.from('bh_drafts').select('kind').limit(500).then(r => r.data || []).catch(() => []),
       can('nhap') ? cnt(head('bh_purchase_orders').in('status', ['da_dat', 'nhap_mot_phan'])) : 0,
       S.multi ? cnt(head('bh_transfers').eq('status', 'dang_chuyen').eq('to_branch', S.branch)) : 0,
-      cnt(head('bh_lots').gt('stock', 0).lte('expiry', soon))]);
+      cnt(head('bh_lots').gt('stock', 0).lte('expiry', soon)),
+      can('congno') || can('khach') ? rpc('bh_debt_overdue', {}).catch(() => []) : [],
+      can('baohanh') ? rpc('bh_warranty_expiring', { p_days: 7 }).catch(() => []) : []]);
     const dk = k => drafts.filter(x => x.kind === k).length;
     const bd = (S.customers || []).filter(c => c.birthday && c.birthday.slice(5, 10) === md);
     const debt = (S.customers || []).filter(c => c.debt > 0);
     const L = [[ord, `${ord} phiếu đặt hàng chờ xử lý`, '#/dathang', 'receipt'], [ship, `${ship} vận đơn chờ lấy / đang giao`, '#/quanlygiaohang', 'truck'], [cod, `${cod} vận đơn chưa nhận tiền thu hộ`, '#/vandon', 'wallet'],
       [dk('nhap'), `${dk('nhap')} phiếu nhập hàng tạm`, '#/nhaphang', 'box'], [dk('kiem'), `${dk('kiem')} phiếu kiểm kho tạm`, '#/kiemkho', 'box'], [dk('huy') + dk('noibo'), `${dk('huy') + dk('noibo')} phiếu xuất hủy tạm`, '#/xuathuy', 'box'],
       [po, `${po} đặt hàng nhập đang chờ hàng về`, '#/dathangnhap', 'truck'], [tr, `${tr} phiếu chuyển hàng chờ nhận`, '#/chuyenhang', 'truck'], [lots, `${lots} lô hàng hết hạn trong 30 ngày`, '#/hansudung', 'clock'],
+      [(wexp || []).length, `${(wexp || []).length} hàng hết bảo hành trong 7 ngày tới`, '#/baohanh', 'clock'],
+      [(od || []).length, `${(od || []).length} khách nợ quá hạn ${money((od || []).reduce((a, x) => a + x.over, 0))}`, '#/congno?t=kh', 'bell'],
       [can('congno') || can('khach') ? debt.length : 0, `${debt.length} khách đang nợ ${money(debt.reduce((a, c) => a + c.debt, 0))}`, '#/congno', 'users'], [bd.length, `${bd.length} khách có sinh nhật hôm nay${bd.length ? ': ' + bd.slice(0, 3).map(c => esc(c.name)).join(', ') + (bd.length > 3 ? '…' : '') : ''}`, '#/khachhang', 'gift']].filter(x => x[0] > 0);
     el.hidden = !L.length;
     el.innerHTML = `<h2 class="dh">Việc cần làm</h2><div class="todo">${L.map(([, t, h, ic]) => `<a href="${h}" class="tdi">${icon(ic)}<span>${t}</span><span class="scch">${icon('chev')}</span></a>`).join('')}</div>`;

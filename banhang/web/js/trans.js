@@ -68,6 +68,7 @@ export async function invoiceDetail(id, box, after) {
   if (!window.__pbs) window.__pbs = await sb.from('bh_pricebooks').select('id,name').then(x => x.data || []).catch(() => []);
   const inv = ok(await sb.from('bh_invoices').select('*').eq('id', id).single());
   const items = ok(await sb.from('bh_invoice_items').select('*').eq('invoice_id', id).order('id'));
+  try { await ensure('p'); } catch (e) { /* bỏ qua */ }
   const dl = inv.delivery || null, owe = inv.total - inv.paid - (inv.cod_collected ? 0 : inv.cod || 0);
   const canEd = inv.status === 'done' && (isAdmin() || can('huy'));
   const localDT = v => { const d = new Date(v), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
@@ -96,7 +97,7 @@ export async function invoiceDetail(id, box, after) {
         el.innerHTML = table(c, [{ t: 'Mã phiếu', r: x => `<b>${esc(x.code)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }, { t: 'Phương thức', r: x => METHODS[x.method] || '' }, { t: 'Nội dung', r: x => esc(x.category) }, { t: 'Tiền', n: 1, r: x => `<span class="${x.kind === 'thu' ? 'green' : 'red'}">${money(x.amount)}</span>` }, { t: '', r: x => x.status === 'done' ? '' : badge('Đã hủy', 'red') }], { empty: 'Chưa có phiếu thanh toán' }).html;
       }]
     ],
-    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button><button class="btn" data-a="docx">${icon('download')} File Word</button>${can('ban') ? '<button class="btn" data-a="copy">Sao chép</button>' : ''}${canEd && can('ban') && !inv.returned ? '<button class="btn pri" data-a="edit">✎ Chỉnh sửa</button>' : ''}${canEd ? '<button class="btn" data-a="save">💾 Lưu</button>' : ''}<button class="btn" data-a="qr">${icon('qr')} Tạo QR</button>${inv.status === 'done' && can('tra') ? '<button class="btn" data-a="ret">Trả hàng</button>' : ''}${inv.status === 'done' && can('huy') && !inv.returned ? '<button class="btn danger ghost" data-a="cancel">Hủy hóa đơn</button>' : ''}`,
+    actions: `<button class="btn" data-a="print">${icon('print')} In</button><button class="btn" data-a="a4">In khổ A4</button>${items.some(i => +((S.products.find(x => x.id === i.product_id) || {}).warranty_months) > 0) ? '<button class="btn" data-a="wcard">Phiếu bảo hành</button>' : ''}<button class="btn" data-a="docx">${icon('download')} File Word</button>${can('ban') ? '<button class="btn" data-a="copy">Sao chép</button>' : ''}${canEd && can('ban') && !inv.returned ? '<button class="btn pri" data-a="edit">✎ Chỉnh sửa</button>' : ''}${canEd ? '<button class="btn" data-a="save">💾 Lưu</button>' : ''}<button class="btn" data-a="qr">${icon('qr')} Tạo QR</button>${inv.status === 'done' && can('tra') ? '<button class="btn" data-a="ret">Trả hàng</button>' : ''}${inv.status === 'done' && can('huy') && !inv.returned ? '<button class="btn danger ghost" data-a="cancel">Hủy hóa đơn</button>' : ''}`,
     bind: el => {
       const b = a => $(`.dact [data-a=${a}]`, el);
       const full = async () => { const cu = S.customers.find(x => x.id === inv.customer_id); return withOldDebt({ ...inv, customer_phone: cu ? cu.phone : '' }, 'kh'); };
@@ -111,6 +112,7 @@ export async function invoiceDetail(id, box, after) {
         busy(sv, false);
       };
       b('qr').onclick = () => invoiceQr(inv, owe);
+      const wc = b('wcard'); if (wc) wc.onclick = async () => (await import('./warranty.js')).printWarrantyCard(inv, items);
       b('print').onclick = async () => printHtml(receiptHtml(await full(), items), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 });
       const c = b('cancel'); if (c) c.onclick = async () => {
         if (!await confirmBox(`Hủy hóa đơn <b>${esc(inv.code)}</b>? Hàng được cộng lại vào kho, các phiếu thu và công nợ của hóa đơn bị hủy theo.`, 'Hủy hóa đơn')) return;

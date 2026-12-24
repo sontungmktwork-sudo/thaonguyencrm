@@ -10,6 +10,30 @@ const dmy = s => s ? String(s).slice(0, 10).split('-').reverse().join('/') : '';
 export const warrantyEnd = (soldAt, months) => months > 0 && soldAt ? ymd(addMonths(new Date(soldAt), months)) : null;
 
 const BH = {};
+// Phiếu bảo hành cho khách (in từ hóa đơn): hàng có bảo hành, Serial/IMEI, hạn bảo hành, điều kiện bảo hành
+export async function printWarrantyCard(inv, items) {
+  await ensure('p');
+  const L = items.map(i => ({ ...i, p: S.products.find(x => x.id === i.product_id) || {} })).filter(i => +i.p.warranty_months > 0);
+  if (!L.length) return toast('Hóa đơn này không có hàng nào có bảo hành', true);
+  const note = S.shop.warrantyNote || 'Bảo hành theo tiêu chuẩn của nhà sản xuất. Không bảo hành khi hàng bị rơi vỡ, vào nước, cháy nổ, tự ý tháo sửa hoặc mất tem bảo hành. Vui lòng mang theo phiếu này khi bảo hành.';
+  printDoc({ title: 'PHIẾU BẢO HÀNH', code: inv.code, date: inv.created_at, meta: [['Khách hàng', esc(inv.customer_name || 'Khách lẻ')], ['Hóa đơn', esc(inv.code) + ' · ' + dt(inv.created_at)]],
+    cols: [{ t: 'Hàng hóa', r: i => esc(i.name) + ((i.serials || []).length ? `<div class="s">Serial/IMEI: ${esc(i.serials.join(', '))}</div>` : '') }, { t: 'SL', n: 1, r: i => +i.qty }, { t: 'Thời hạn', r: i => i.p.warranty_months + ' tháng' }, { t: 'Bảo hành đến', r: i => dmy(warrantyEnd(inv.created_at, +i.p.warranty_months)) }],
+    items: L, totals: [], note, signs: ['Khách hàng', 'Cửa hàng'] });
+}
+// Hàng sắp hết bảo hành: để chủ động nhắc khách (gia hạn, kiểm tra máy…)
+export async function expiringBox() {
+  const sh = openModal(`${modalHead('Hàng sắp hết bảo hành')}<div class="row" style="gap:6px;margin-bottom:8px"><span>Hết bảo hành trong</span><select id="exd" class="sm"><option value="7">7 ngày tới</option><option value="30" selected>30 ngày tới</option><option value="60">60 ngày tới</option><option value="90">90 ngày tới</option></select><span class="grow"></span><button class="btn sm ol" id="exx">Xuất file</button></div><div id="exl"><div class="center"><div class="spin"></div></div></div>`, { wide: true });
+  let rows = [];
+  const draw = async () => {
+    $('#exl', sh).innerHTML = '<div class="center"><div class="spin"></div></div>';
+    try { rows = await rpc('bh_warranty_expiring', { p_days: +$('#exd', sh).value }); } catch (e) { $('#exl', sh).innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const ph = x => String(x.phone || '').replace(/\D/g, '');
+    $('#exl', sh).innerHTML = table(rows, [{ t: 'Hàng hóa', r: x => `<b>${esc(x.product_name)}</b>${(x.serials || []).length ? `<div class="mute small">SN: ${esc(x.serials.join(', '))}</div>` : ''}` }, { t: 'Khách hàng', r: x => esc(x.customer_name || 'Khách lẻ') + (x.phone ? `<div class="mute small">${esc(x.phone)}</div>` : '') }, { t: 'Hóa đơn', r: x => esc(x.invoice_code) + `<div class="mute small">${dt(x.sold_at)}</div>` }, { t: 'Hết bảo hành', r: x => `<b>${dmy(x.end)}</b>` }, { t: '', r: x => ph(x) ? `<a class="btn sm ol" href="https://zalo.me/${ph(x)}" target="_blank" rel="noopener">Nhắn Zalo</a>` : '' }], { empty: 'Không có hàng nào sắp hết bảo hành' }).html;
+  };
+  $('#exd', sh).onchange = draw;
+  $('#exx', sh).onclick = () => import('./core.js').then(c => c.exportXlsx('sap-het-bao-hanh', rows.map(x => ({ 'Hàng hóa': x.product_name, 'Serial/IMEI': (x.serials || []).join(', '), 'Khách hàng': x.customer_name, 'Điện thoại': x.phone, 'Hóa đơn': x.invoice_code, 'Ngày bán': dt(x.sold_at), 'Hết bảo hành': dmy(x.end) }))));
+  draw();
+}
 export async function pageWarranty(m) {
   if (!can('baohanh')) return noPerm(m);
   await ensure('p', 'c');
@@ -17,7 +41,7 @@ export async function pageWarranty(m) {
     title: 'Bảo hành, sửa chữa', key: 'baohanh', state: BH, branch: true, placeholder: 'Theo mã phiếu, khách, SĐT, Serial, hàng hóa',
     filters: [{ ...TIME_FILTER, def: 'month' }, { k: 'st', t: 'Trạng thái', type: 'checks', def: ['tiep_nhan', 'dang_sua', 'cho_linh_kien', 'da_xong'], options: Object.entries(WST).map(([k, v]) => [k, v[0]]) },
       { k: 'bh', t: 'Loại', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Trong bảo hành'], ['0', 'Sửa dịch vụ']] }],
-    actions: `<button class="btn ol" id="wlook">Tra cứu bảo hành</button><button class="btn ol" id="wnew">+ Tiếp nhận</button>`,
+    actions: `<button class="btn ol" id="wexp">Sắp hết bảo hành</button><button class="btn ol" id="wlook">Tra cứu bảo hành</button><button class="btn ol" id="wnew">+ Tiếp nhận</button>`,
     load: async st => ok(await sb.from('bh_warranty_claims').select('*').gte('created_at', startOf(st.from)).lt('created_at', endOf(st.to)).order('created_at', { ascending: false }).limit(2000)),
     keys: r => [r.code, r.customer_name, r.phone, r.serial, r.product_name, r.invoice_code],
     filter: (rows, st) => rows.filter(r => st.st.includes(r.status) && (st.bh === '' || String(+r.in_warranty) === st.bh)),
@@ -25,7 +49,7 @@ export async function pageWarranty(m) {
       { t: 'Hàng hóa', r: r => `${esc(r.product_name)}${r.serial ? `<div class="mute small">SN: ${esc(r.serial)}</div>` : ''}` }, { t: 'Bảo hành', r: r => r.in_warranty ? badge('Trong BH', 'green') : badge('Sửa dịch vụ', '') },
       { t: 'Hẹn trả', r: r => dmy(r.expected_at) }, { t: 'Phí', n: 1, r: r => r.fee ? money(r.fee) : '' }, { t: 'Trạng thái', r: r => badge(...WST[r.status]) }],
     empty: 'Chưa có phiếu bảo hành, sửa chữa. Bấm "Tra cứu bảo hành" để kiểm tra hàng khách mang tới, hoặc "+ Tiếp nhận" để lập phiếu.',
-    bind: (root, api) => { $('#wlook', root).onclick = () => lookupBox(api.reload); $('#wnew', root).onclick = () => claimForm({}, api.reload); },
+    bind: (root, api) => { $('#wexp', root).onclick = () => expiringBox(); $('#wlook', root).onclick = () => lookupBox(api.reload); $('#wnew', root).onclick = () => claimForm({}, api.reload); },
     detail: (r, box, reload) => {
       const open = !['da_tra', 'huy'].includes(r.status);
       box.innerHTML = `<div class="dtitle">${esc(r.code)} ${badge(...WST[r.status])} ${r.in_warranty ? badge('Trong bảo hành', 'green') : ''}</div>

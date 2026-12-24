@@ -164,6 +164,7 @@ export async function pageProducts(m, qs) {
       { k: 'created', t: 'Thời gian tạo', type: 'time', def: 'all' },
       { k: 'sup', t: 'Nhà cung cấp', type: 'select', def: '', options: [['', 'Chọn nhà cung cấp'], ...S.suppliers.map(x => [String(x.id), x.name])] },
       { k: 'loc', t: 'Vị trí', type: 'select', def: '', options: [['', 'Chọn vị trí'], ...locs.map(l => [l, l])] },
+      { k: 'attr', t: 'Thuộc tính', type: 'text', def: '', placeholder: 'vd: Đỏ, size M, vị dâu' },
       { k: 'kind', t: 'Loại hàng', type: 'select', def: '', options: [['', 'Chọn loại hàng'], ...Object.entries(KIND)] },
       { k: 'direct', t: 'Bán trực tiếp', type: 'pills', def: '', options: [['', 'Tất cả'], ['1', 'Được bán'], ['0', 'Không']] },
       { k: 'act', t: 'Trạng thái hàng hóa', type: 'pills', def: '1', options: [['', 'Tất cả'], ['1', 'Đang kinh doanh'], ['0', 'Ngừng kinh doanh']] }
@@ -171,7 +172,7 @@ export async function pageProducts(m, qs) {
     actions: `${edit ? `<button class="btn ol" id="padd">+ Tạo mới ${icon('chev')}</button><button class="btn ol" id="pimp">${icon('upload')} Import file</button>` : ''}<button class="btn ol" id="pexp">${icon('download')} Xuất file</button>`,
     load: async () => S.products,
     keys: p => [p.name, p.code, p.barcode],
-    filter: (rows, st) => rows.filter(p => (st.act === '' || String(+p.active) === st.act) && (!st.cat || String(p.category_id) === st.cat)
+    filter: (rows, st) => rows.filter(p => (st.act === '' || String(+p.active) === st.act) && (!st.cat || String(p.category_id) === st.cat) && (!st.attr || norm(Object.entries(p.attrs || {}).map(([k, v]) => k + ' ' + v).join(' ')).includes(norm(st.attr)))
       && (st.stock !== 'in' || p.stock > 0) && (st.stock !== 'out' || (p.track_stock && p.stock <= 0)) && (st.stock !== 'low' || (p.track_stock && p.stock <= p.min_stock))
       && (!st.kind || p.kind === st.kind) && (!st.loc || p.location === st.loc) && (st.direct === '' || String(+p.sell_direct) === st.direct)
       && (!st.sup || (psup[p.id] || []).map(String).includes(st.sup)) && inTime(p.created_at, st.created)
@@ -223,8 +224,9 @@ async function productDetail(p, box, after) {
   await detailTabs(box, {
     title: `${esc(p.name)} <span class="mute">${esc(p.code)}</span>`,
     tabs: [
-      ['info', 'Thông tin', el => { el.innerHTML = `<div class="pinfo">${p.image ? `<img class="pimg" src="${imgUrl(p.image)}" alt="">` : `<div class="pimg ph">${icon('image')}</div>`}<div class="grow">${kvGrid([['Mã hàng', esc(p.code)], ['Mã vạch', esc(p.barcode || '—')], ['Loại hàng', KIND[p.kind]], ['Nhóm hàng', esc(catName(p.category_id) || '—')], ['Đơn vị tính', esc(p.unit || '—')], ['Vị trí', esc(p.location || '—')], ['Giá bán', money(p.price)], gv && ['Giá vốn', money(p.kind === 'combo' ? combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0) : p.cost)], ['Tồn kho', p.track_stock && p.kind === 'hang' ? qtyF(p.stock) : 'Không theo dõi'], ['Định mức tồn ít nhất', qtyF(p.min_stock)], p.warranty_months > 0 && ['Bảo hành', p.warranty_months + ' tháng'], ['Bán trực tiếp', p.sell_direct ? 'Có' : 'Không'], ['Bán online', p.online ? 'Có' : 'Không'], ['Trạng thái', p.active ? 'Đang kinh doanh' : 'Ngừng kinh doanh'], ['Người tạo', esc(nameOf(p.created_by) || '—')], p.note && ['Mô tả', esc(p.note)]])}
+      ['info', 'Thông tin', el => { setTimeout(() => { const a = $('#fmadd', el); if (a) a.onclick = () => familyAdd(p, after); const b2 = $('#fmprice', el); if (b2) b2.onclick = () => familyPrice(p, after); }, 0); el.innerHTML = `<div class="pinfo">${p.image ? `<img class="pimg" src="${imgUrl(p.image)}" alt="">` : `<div class="pimg ph">${icon('image')}</div>`}<div class="grow">${kvGrid([['Mã hàng', esc(p.code)], ['Mã vạch', esc(p.barcode || '—')], ['Loại hàng', KIND[p.kind]], ['Nhóm hàng', esc(catName(p.category_id) || '—')], ['Đơn vị tính', esc(p.unit || '—')], ['Vị trí', esc(p.location || '—')], ['Giá bán', money(p.price)], gv && ['Giá vốn', money(p.kind === 'combo' ? combo.reduce((s, c) => s + ((S.products.find(x => x.id === c.product_id) || {}).cost || 0) * c.qty, 0) : p.cost)], ['Tồn kho', p.track_stock && p.kind === 'hang' ? qtyF(p.stock) : 'Không theo dõi'], ['Định mức tồn ít nhất', qtyF(p.min_stock)], p.warranty_months > 0 && ['Bảo hành', p.warranty_months + ' tháng'], ['Bán trực tiếp', p.sell_direct ? 'Có' : 'Không'], ['Bán online', p.online ? 'Có' : 'Không'], ['Trạng thái', p.active ? 'Đang kinh doanh' : 'Ngừng kinh doanh'], ['Người tạo', esc(nameOf(p.created_by) || '—')], p.note && ['Mô tả', esc(p.note)]])}
         ${units.length ? `<h3>Đơn vị quy đổi</h3>${table(units, [{ t: 'Đơn vị', k: 'unit' }, { t: 'Quy đổi', n: 1, r: u => `= ${qtyF(u.rate)} ${esc(p.unit)}` }, { t: 'Giá bán', n: 1, r: u => money(u.price) }, { t: 'Mã vạch', k: 'barcode' }]).html}` : ''}
+        ${p.family && edit ? `<div class="row" style="gap:6px;margin-top:10px"><button class="btn sm ol" id="fmadd">+ Thêm loại hàng cùng loại</button><button class="btn sm ol" id="fmprice">Đổi giá cả nhóm cùng loại</button></div>` : ''}
         ${p.family ? `<h3>Hàng cùng loại</h3>${table(S.products.filter(x => x.family === p.family), [{ t: 'Mã hàng', k: 'code' }, { t: 'Tên', k: 'name' }, { t: 'Giá bán', n: 1, r: x => money(x.price) }, { t: 'Tồn kho', n: 1, r: x => qtyF(x.stock) }]).html}` : ''}
         ${combo.length ? `<h3>Thành phần combo</h3>${table(combo, [{ t: 'Hàng thành phần', r: c => esc((S.products.find(x => x.id === c.product_id) || {}).name || '?') }, { t: 'Số lượng', n: 1, r: c => qtyF(c.qty) }]).html}` : ''}</div></div>`; }],
       ...(p.kind === 'hang' ? [['bom', 'Định lượng', async el => { const { bomHtml } = await import('./batch5.js'); await bomHtml(p, el); }]] : []),
@@ -415,6 +417,42 @@ export async function printLabels(rows, qtyOf) {
   };
 }
 
+// Thêm loại hàng mới vào nhóm hàng cùng loại (vd thêm vị "Nho" cho sữa chua đã có vị Dâu, Cam)
+function familyAdd(p, after) {
+  const fam = S.products.filter(x => x.family === p.family), keys = [...new Set(fam.flatMap(x => Object.keys(x.attrs || {})))];
+  if (!keys.length) keys.push('Loại');
+  const vals = k => [...new Set(fam.map(x => (x.attrs || {})[k]).filter(Boolean))];
+  const sh = openModal(`${modalHead('Thêm loại hàng cùng loại', esc(p.family))}<p class="mute small">Nhập giá trị cho từng thuộc tính, cách nhau bởi dấu phẩy. Phần mềm tạo các loại hàng còn thiếu (loại đã có sẽ bỏ qua). Giá bán, giá vốn, nhóm hàng, đơn vị lấy theo "${esc(p.name)}".</p>
+    ${keys.map((k, i) => `<label class="f"><span>${esc(k)} <span class="mute small">(đang có: ${esc(vals(k).join(', ') || '—')})</span></span><input class="fa" data-k="${esc(k)}" value="${esc(vals(k).join(', '))}"></label>`).join('')}
+    <div id="fap" class="mute small"></div><p class="err" id="faerr"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="faok">Tạo loại hàng</button></div>`);
+  const plan = () => { const at = $$('.fa', sh).map(i => [i.dataset.k, i.value.split(',').map(v => v.trim()).filter(Boolean)]).filter(([, v]) => v.length);
+    const cs = at.reduce((acc, [k, vs]) => acc.flatMap(c => vs.map(v => ({ ...c, [k]: v }))), [{}]).filter(c => Object.keys(c).length);
+    const has = new Set(fam.map(x => JSON.stringify(keys.map(k => (x.attrs || {})[k] || ''))));
+    return cs.filter(c => !has.has(JSON.stringify(keys.map(k => c[k] || '')))); };
+  const prev = () => { const l = plan(); $('#fap', sh).innerHTML = l.length ? `Sẽ tạo <b>${l.length}</b> loại: ${l.slice(0, 8).map(c => esc(Object.values(c).join(' - '))).join('; ')}${l.length > 8 ? '…' : ''}` : 'Không có loại mới'; };
+  $$('.fa', sh).forEach(i => { i.oninput = prev; }); prev();
+  $('#faok', sh).onclick = async e => {
+    const l = plan(); if (!l.length) return;
+    busy(e.target, true);
+    try {
+      const rows = l.map(c => ({ kind: 'hang', family: p.family, attrs: c, name: p.family + ' - ' + Object.values(c).join(' - '), unit: p.unit, price: p.price, cost: p.cost, category_id: p.category_id, image: p.image, note: p.note || '', min_stock: p.min_stock, location: p.location || '', sell_direct: p.sell_direct, online: p.online, track_stock: p.track_stock, stock: 0 }));
+      ok(await sb.from('bh_products').insert(rows)); closeModal(); toast(`Đã tạo ${rows.length} loại hàng`); await after();
+    } catch (er) { $('#faerr', sh).textContent = er.message; busy(e.target, false); }
+  };
+}
+// Đổi giá bán (và giá vốn nếu được xem) cho cả nhóm hàng cùng loại
+function familyPrice(p, after) {
+  const fam = S.products.filter(x => x.family === p.family), gv = can('gia_von');
+  const sh = openModal(`${modalHead('Đổi giá cả nhóm cùng loại', esc(p.family) + ' · ' + fam.length + ' loại')}<label class="f"><span>Giá bán mới (để trống = giữ nguyên)</span><input class="money" id="fpp" value="${money(p.price)}"></label>${gv ? `<label class="f"><span>Giá vốn mới (để trống = giữ nguyên)</span><input class="money" id="fpc" value=""></label>` : ''}<p class="err" id="fperr"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="fpok">Cập nhật ${fam.length} loại</button></div>`);
+  moneyInputs(sh);
+  $('#fpok', sh).onclick = async e => {
+    const pr = $('#fpp', sh).value.trim(), co = gv ? $('#fpc', sh).value.trim() : '';
+    if (!pr && !co) return;
+    busy(e.target, true);
+    try { const upd = { ...(pr ? { price: parseMoney(pr) } : {}), ...(co ? { cost: parseMoney(co) } : {}) }; ok(await sb.from('bh_products').update(upd).in('id', fam.map(x => x.id))); closeModal(); toast(`Đã đổi giá ${fam.length} loại hàng`); await after(); }
+    catch (er) { $('#fperr', sh).textContent = er.message; busy(e.target, false); }
+  };
+}
 // Áp dụng công thức giá cho nhiều hàng (như KiotViet): giá mới = giá gốc ± X (VND hoặc %), làm tròn
 async function priceFormula(list, books, items, after) {
   const gv = can('gia_von');

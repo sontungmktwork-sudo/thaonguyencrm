@@ -61,6 +61,7 @@ function refreshPromo() {
     } catch (e) { console.error(e); PV.set(t, { sig }); }
   }, 250);
 }
+const OD = {}; // nợ quá hạn của khách đã chọn
 // Bảng giá theo nhóm khách hàng (còn hiệu lực)
 const groupBook = c => { if (!c || !c.grp) return null; const now = Date.now(); const b = PB.find(x => (x.groups || []).includes(c.grp) && (!x.start_at || new Date(x.start_at) <= now) && (!x.end_at || new Date(x.end_at) >= now)); return b ? b.id : null; };
 const priceFor = (p, t) => { const x = t.pricebook ? PBI.find(i => i.pricebook_id === t.pricebook && i.product_id === p.id) : null; return x ? x.price : p.price; };
@@ -344,7 +345,7 @@ function drawGrid(box) {
 // ---------- bảng bên phải ----------
 function custHtml(t) {
   const cust = t.customer ? S.customers.find(x => x.id === t.customer) : null;
-  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b>${(() => { const tr = tierOf(cust); return tr ? ` <span class="bdg tier">${esc(tr.name)}${tr.pct ? ' −' + tr.pct + '%' : ''}</span>` : ''; })()}<div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}${cust.debt_limit != null ? ` · Hạn mức: ${money(cust.debt_limit)}` : ''}</div></div><button class="btn sm ol" id="chist" type="button">Lịch sử</button><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
+  return `<div class="pcust">${cust ? `<div class="custsel"><div><b>${esc(cust.name)}</b>${(() => { const tr = tierOf(cust); return tr ? ` <span class="bdg tier">${esc(tr.name)}${tr.pct ? ' −' + tr.pct + '%' : ''}</span>` : ''; })()}<div class="mute small">${esc(cust.phone || cust.code)}${cust.debt ? ` · Nợ: <span class="red">${money(cust.debt)}</span>` : ''}${cust.debt_limit != null ? ` · Hạn mức: ${money(cust.debt_limit)}` : ''}${OD[cust.id] ? `<div class="red b small">Nợ quá hạn ${money(OD[cust.id].over)}${OD[cust.id].age ? ` · khoản cũ nhất ${OD[cust.id].age} ngày` : ''} (được nợ ${OD[cust.id].days} ngày)</div>` : ''}</div></div><button class="btn sm ol" id="chist" type="button">Lịch sử</button><button class="x" id="cclr" aria-label="Bỏ khách">×</button></div>`
     : `<div class="srch grow">${icon('user')}<input id="pcust" placeholder="Tìm khách hàng (F4)" autocomplete="off"></div><button class="btn icon" id="cadd" title="Thêm khách hàng">+</button>`}</div>
     ${PB.length ? `<select id="ppb" class="wide"><option value="">Bảng giá chung</option>${PB.map(b => `<option value="${b.id}"${t.pricebook === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>` : ''}`;
 }
@@ -418,7 +419,7 @@ function bindCust(el, t, redraw) {
     sub: x => `${esc(x.phone || '')}${x.phone ? ' · ' : ''}Nợ: <b class="${x.debt > 0 ? 'red' : 'mute'}">${money(x.debt || 0)}</b>`,
     action: { label: 'Lịch sử', fn: x => import('./partners.js').then(m => m.customerCard(x.id, 'hist')) },
     extra: '+ Thêm khách hàng mới', onExtra: v => quickCustomer(v, redraw),
-    onPick: x => { t.customer = x.id; const gpb = x.pricebook_id || groupBook(x); if (gpb && gpb !== t.pricebook) { setPricebook(t, gpb); if (!x.pricebook_id) toast('Đã chuyển sang bảng giá ' + ((PB.find(b => b.id === gpb) || {}).name || '') + ' của nhóm ' + x.grp); } if (t.mode === 'giao') { t.delivery.receiver = t.delivery.receiver || x.name; t.delivery.phone = t.delivery.phone || x.phone; t.delivery.address = t.delivery.address || x.address; } save(); drawCart(); redraw(); } });
+    onPick: x => { t.customer = x.id; if (x.debt > 0) rpc('bh_debt_overdue', { p_id: x.id }).then(l => { if (l && l[0]) { OD[x.id] = l[0]; toast(`${x.name} đang nợ quá hạn ${money(l[0].over)}`, true); drawAll(); } }).catch(() => {}); const gpb = x.pricebook_id || groupBook(x); if (gpb && gpb !== t.pricebook) { setPricebook(t, gpb); if (!x.pricebook_id) toast('Đã chuyển sang bảng giá ' + ((PB.find(b => b.id === gpb) || {}).name || '') + ' của nhóm ' + x.grp); } if (t.mode === 'giao') { t.delivery.receiver = t.delivery.receiver || x.name; t.delivery.phone = t.delivery.phone || x.phone; t.delivery.address = t.delivery.address || x.address; } save(); drawCart(); redraw(); } });
   const ca = $('#cadd', el); if (ca) ca.onclick = () => quickCustomer('', redraw);
 }
 function bindRight(el, t, c, rerender) {
