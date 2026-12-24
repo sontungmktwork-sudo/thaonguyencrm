@@ -1,7 +1,7 @@
 // Khuyến mại, Voucher, Tích điểm, Thu khác, Đặt hàng nhập, Lịch sử thao tác
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, picker, ensure, loadProducts, loadCats, loadSuppliers, catName, dt, exportXlsx, busy, badge, icon, moneyInputs, listPage, detailTabs, kvGrid, TIME_FILTER, startOf, endOf, emptyState, printHtml, METHODS } from './core.js';
 import { addPrint, printPO } from './print.js';
-import { noPerm, docEditor } from './goods.js';
+import { noPerm, docEditor, baseQ, baseP, unitNote } from './goods.js';
 import { supplierBox, bindSupplier } from './trans.js';
 
 export const PKIND = { invoice_discount: 'Hóa đơn – Giảm giá hóa đơn', invoice_gift: 'Hóa đơn – Tặng hàng', item_discount: 'Hàng hóa – Giảm giá hàng', buy_get: 'Hàng hóa – Mua hàng tặng hàng', qty_price: 'Hàng hóa – Giá bán theo số lượng mua', buy_discount: 'Hàng hóa – Mua hàng giảm giá hàng' };
@@ -269,7 +269,7 @@ async function poEditor(m, editId) {
   if (editId) po = ok(await sb.from('bh_purchase_orders').select('*').eq('id', +editId).single());
   const src = po || DPRE.copy || null; DPRE.copy = null;
   const init = { items: [], sup: src ? src.supplier_id : null, note: src ? src.note || '' : '', exp: po ? po.expected_at || '' : '', discount: src ? src.discount || 0 : 0, po };
-  if (src) (src.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: +i.cost, disc: +i.disc || 0, note: i.note || '' }); });
+  if (src) (src.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push(+i.rate > 1 ? { p, qty: +i.uqty, cost: +i.ucost, disc: +i.udisc || 0, note: i.unote || '', rate: +i.rate, uname: i.uname } : { p, qty: +i.qty, cost: +i.cost, disc: +i.disc || 0, note: i.note || '' }); });
   const tot = D => { const sub = D.items.reduce((s, i) => s + Math.round(poNet(i) * i.qty), 0), d = Math.min(D.discount || 0, sub); return { sub, d, t: sub - d, qty: D.items.reduce((s, i) => s + (+i.qty || 0), 0) }; };
   docEditor(m, {
     title: po ? `Sửa đặt hàng nhập ${esc(po.code)} ${badge(...(POST[po.status] || POST.tam))}` : 'Đặt hàng nhập', back: '#/dathangnhap', init,
@@ -289,7 +289,7 @@ async function poEditor(m, editId) {
       const save = async (status, btn) => {
         const s = S.suppliers.find(x => x.id === D.sup), t = tot(D);
         if (status === 'da_dat' && !s) { $('#perr', el).textContent = 'Chọn nhà cung cấp trước khi đặt hàng'; return; }
-        const row = { supplier_id: D.sup || null, supplier_name: s ? s.name : '', items: D.items.map(i => ({ product_id: i.p.id, code: i.p.code, name: i.p.name, unit: i.p.unit, qty: i.qty, cost: i.cost, disc: i.disc || 0, note: i.note || '' })), subtotal: t.sub, discount: t.d, total: t.t, expected_at: D.exp || null, note: D.note || '', status };
+        const row = { supplier_id: D.sup || null, supplier_name: s ? s.name : '', items: D.items.map(i => ({ product_id: i.p.id, code: i.p.code, name: i.p.name, unit: i.p.unit, qty: baseQ(i, 'qty'), cost: baseP(i, i.cost), disc: baseP(i, i.disc || 0), note: unitNote(i, 'qty', i.note), ...((+i.rate || 1) !== 1 ? { rate: i.rate, uname: i.uname, uqty: i.qty, ucost: i.cost, udisc: i.disc || 0, unote: i.note || '' } : {}) })), subtotal: t.sub, discount: t.d, total: t.t, expected_at: D.exp || null, note: D.note || '', status };
         busy(btn, true);
         try { if (po) ok(await sb.from('bh_purchase_orders').update(row).eq('id', po.id)); else ok(await sb.from('bh_purchase_orders').insert({ ...row, staff: S.me.username })); toast(status === 'tam' ? 'Đã lưu tạm phiếu đặt hàng nhập' : 'Đã đặt hàng nhập'); location.hash = '#/dathangnhap'; } catch (er) { $('#perr', el).textContent = er.message; busy(btn, false); }
       };

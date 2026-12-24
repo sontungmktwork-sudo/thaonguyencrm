@@ -41,14 +41,21 @@ export async function pickSerials(p, chosen = []) {
     draw(); setTimeout(() => $('#sq', sh).focus(), 50);
   });
 }
+// Đơn vị tính quy đổi (thùng, lốc…) trong phiếu: số lượng và đơn giá nhập theo đơn vị đang chọn, khi lưu đổi về đơn vị cơ bản
+export const baseQ = (it, k) => (+it[k] || 0) * (+it.rate || 1);
+export const baseP = (it, v) => Math.round((+v || 0) / (+it.rate || 1));
+export const unitNote = (it, k, note) => (+it.rate || 1) !== 1 ? `${qtyF(it[k])} ${it.uname}${note ? ' – ' + note : ''}` : (note || '');
 export async function docEditor(m, cfg) {
   await ensure('p');
   const D = cfg.init || { items: [] };
+  let UN = []; try { UN = ok(await sb.from('bh_product_units').select('*').order('rate')); } catch (e) { UN = []; }
+  const unitsOf = p => p.track_serial ? [] : UN.filter(u => u.product_id === p.id);
+  D.items.forEach(it => { if (!it.rate) { it.rate = 1; it.uname = it.p.unit || ''; } });
   m.innerHTML = `<div class="page doc"><div class="phead"><h1><a href="${cfg.back}" class="back">‹</a> ${cfg.title}</h1><div class="pact"><button class="btn" id="dimp" title="Thêm nhiều dòng hàng từ file Excel">Nhập từ file</button><button class="btn ghost" id="dtpl">File mẫu</button><input type="file" id="dimpf" accept=".xlsx,.xls,.csv" hidden>${cfg.allowGroup ? '<button class="btn" id="dgrp">Thêm nhóm hàng</button>' : ''}${cfg.allowAll ? '<button class="btn" id="dall">Thêm tất cả hàng</button>' : ''}</div></div>
     <div class="grid2 wide-l"><div class="card"><div class="row"><div class="srch grow">${icon('search')}<input id="dq" placeholder="Tìm hàng hóa theo mã, tên hoặc mã vạch (F3)"></div><button class="btn icon" id="dscan" title="Quét mã">${icon('scan')}</button></div>${cfg.tabs ? '<div class="dtabs" id="dtabs"></div>' : ''}<div id="ditems"></div></div>
     <div class="card dside" id="dside"></div></div></div>`;
   const plist = () => S.products.filter(p => p.active && (!cfg.filterP || cfg.filterP(p)));
-  const addP = p => { if (cfg.filterP && !cfg.filterP(p)) return toast('Hàng này không theo dõi tồn kho', true); const it = D.items.find(i => i.p.id === p.id); if (it) { if (cfg.cols[0].type === 'qty') it[cfg.cols[0].k]++; } else { const n = { p }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); }); D.items.push(n); } drawItems(); drawSide(); setTimeout(() => { const ins = $$('#ditems input'); const idx = D.items.findIndex(i => i.p.id === p.id); const el = $$('#ditems tbody tr')[idx]; if (el) { const f = $('input', el); if (f && cfg.focusFirst) f.focus(); } }, 0); };
+  const addP = (p, u) => { if (cfg.filterP && !cfg.filterP(p)) return toast('Hàng này không theo dõi tồn kho', true); const rate = u ? +u.rate : 1; const it = D.items.find(i => i.p.id === p.id && (+i.rate || 1) === rate); if (it) { if (cfg.cols[0].type === 'qty') it[cfg.cols[0].k] = (+it[cfg.cols[0].k] || 0) + 1; } else { const n = { p, rate, uname: u ? u.unit : (p.unit || '') }; cfg.cols.forEach(c => { n[c.k] = c.def ? c.def(p) : (c.type === 'qty' ? 1 : 0); if (rate !== 1 && c.type === 'money' && n[c.k]) n[c.k] = Math.round(n[c.k] * rate); }); D.items.push(n); } drawItems(); drawSide(); setTimeout(() => { const ins = $$('#ditems input'); const idx = D.items.findIndex(i => i.p.id === p.id); const el = $$('#ditems tbody tr')[idx]; if (el) { const f = $('input', el); if (f && cfg.focusFirst) f.focus(); } }, 0); };
   const qc = cfg.cols[0], mc = cfg.cols.find(c => c.type === 'money'), lineEdit = !!(cfg.line && mc && qc.type === 'qty' && !cfg.noLineEdit);
   let tab = cfg.tabs ? cfg.tabs[0][0] : null;
   let drawing = false;
@@ -62,7 +69,7 @@ export async function docEditor(m, cfg) {
     const rows = D.items.map((it, k) => [it, k]).filter(([it]) => tf(it));
     if (D.items.length && !rows.length) { $('#ditems').innerHTML = `<div class="cempty"><p class="mute">Không có hàng nào ở mục này.</p></div>`; return; }
     $('#ditems').innerHTML = D.items.length ? `<div class="tw"><table class="dt"><thead><tr><th>#</th><th>Hàng hóa</th>${cfg.cols.map(c => `<th class="n">${c.t}</th>`).join('')}${cfg.line ? `<th class="n">${cfg.lineT || 'Thành tiền'}</th>` : ''}<th></th></tr></thead><tbody>
-      ${rows.map(([it, k]) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}</div>${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
+      ${rows.map(([it, k]) => `<tr><td class="mute">${k + 1}</td><td>${esc(it.p.name)}<div class="mute small">${esc(it.p.code)}${unitsOf(it.p).length ? '' : it.p.unit ? ' · ' + esc(it.p.unit) : ''} · tồn ${qtyF(it.p.stock)}${(+it.rate || 1) !== 1 ? ` (≈ ${qtyF(Math.floor(it.p.stock / it.rate))} ${esc(it.uname)})` : ''}</div>${unitsOf(it.p).length ? `<div class="xrow"><select class="sm xu" data-k="${k}" title="Đơn vị tính"><option value="base">${esc(it.p.unit || 'Đơn vị cơ bản')}</option>${unitsOf(it.p).map(u => `<option value="${u.id}"${(+it.rate || 1) === +u.rate && it.uname === u.unit ? ' selected' : ''}>${esc(u.unit)} (= ${qtyF(u.rate)} ${esc(it.p.unit || '')})</option>`).join('')}</select></div>` : ''}${cfg.extra ? lineExtra(it, k, cfg.extra) : ''}</td>
         ${cfg.cols.map(c => `<td class="n">${c.type === 'show' ? c.show(it) : `<input class="sm ${c.type === 'money' ? 'money' : 'qs'}" data-k="${k}" data-c="${c.k}" value="${it[c.k] == null ? '' : c.type === 'money' ? money(it[c.k]) : qtyF(it[c.k])}" inputmode="${c.type === 'money' ? 'numeric' : 'decimal'}">`}</td>`).join('')}
         ${cfg.line ? `<td class="n">${lineEdit ? `<input class="sm money lt" data-k="${k}" value="${money(cfg.line(it))}" inputmode="numeric" title="Sửa thành tiền: đơn giá tự tính lại">` : `<b>${money(cfg.line(it))}</b>`}</td>` : ''}<td><button class="cx" data-x="${k}">×</button></td></tr>`).join('')}</tbody></table></div>`
       : `<div class="cempty"><p class="mute">Tìm hàng ở ô phía trên để thêm vào phiếu.</p></div>`;
@@ -85,12 +92,17 @@ export async function docEditor(m, cfg) {
       else if (f === 'note') it.note = i.value.trim();
       else { it.lot = { ...(it.lot || {}), [f]: i.value.trim() }; }
     });
+    $$('#ditems .xu').forEach(s => s.onchange = () => {
+      const it = D.items[+s.dataset.k], u = s.value === 'base' ? null : UN.find(x => x.id === +s.value), nr = u ? +u.rate : 1, or = +it.rate || 1;
+      cfg.cols.forEach(c => { if (c.type === 'money' && it[c.k]) it[c.k] = Math.round(it[c.k] * nr / or); });
+      it.rate = nr; it.uname = u ? u.unit : (it.p.unit || ''); drawItems(); drawSide();
+    });
     $$('#ditems .xpick').forEach(b => b.onclick = async () => { const it = D.items[+b.dataset.k]; const r = await pickSerials(it.p, it.serials || []); if (r) { it.serials = r; it[cfg.cols[0].k] = r.length; drawItems(); drawSide(); } });
   };
   const drawSide = () => { const el = $('#dside'); el.innerHTML = cfg.side(D); moneyInputs(el); cfg.bindSide(el, D, () => { drawItems(); drawSide(); }); };
   picker($('#dq'), { list: plist, text: p => p.name, keys: p => p.code + ' ' + p.barcode, sub: p => `${esc(p.code)} · tồn ${qtyF(p.stock)}${can('gia_von') ? ' · vốn ' + money(p.cost) : ''}`, openOnFocus: false,
-    onEnter: v => { const p = S.products.find(x => x.barcode === v || x.code === v.toUpperCase()); if (p) { addP(p); $('#dq').value = ''; return true; } return false; }, onPick: p => { addP(p); $('#dq').value = ''; } });
-  $('#dscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = S.products.find(x => x.barcode === c || x.code === c.toUpperCase()); if (p) addP(p); else toast('Không có hàng mã ' + c, true); };
+    onEnter: v => { const p = S.products.find(x => x.barcode === v || x.code === v.toUpperCase()); if (p) { addP(p); $('#dq').value = ''; return true; } const u = UN.find(x => x.barcode && x.barcode === v), up = u && S.products.find(x => x.id === u.product_id); if (up) { addP(up, u); $('#dq').value = ''; return true; } return false; }, onPick: p => { addP(p); $('#dq').value = ''; } });
+  $('#dscan').onclick = async () => { const c = await scanCode(); if (!c) return; const p = S.products.find(x => x.barcode === c || x.code === c.toUpperCase()); if (p) return addP(p); const u = UN.find(x => x.barcode && x.barcode === c), up = u && S.products.find(x => x.id === u.product_id); if (up) addP(up, u); else toast('Không có hàng mã ' + c, true); };
   const dg = $('#dgrp'); if (dg) dg.onclick = async () => {
     await loadCats();
     const sh = openModal(`${modalHead('Thêm hàng theo nhóm')}<div class="serl">${S.cats.map(c => `<label class="chk"><input type="checkbox" value="${c.id}"> ${esc(c.name)} <span class="mute small">(${plist().filter(p => p.category_id === c.id).length})</span></label>`).join('') || '<p class="mute">Chưa có nhóm hàng.</p>'}</div><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="gok">Thêm</button></div>`);
@@ -622,15 +634,15 @@ function checkDetail(c, box, after) {
 async function checkEditor(m, draftId) {
   await ensure('p');
   const init = { items: [] };
-  const fromData = dd => { init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, actual: i.actual == null ? null : +i.actual }); }); };
+  const fromData = dd => { init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, actual: i.actual == null ? null : +i.actual, rate: +i.rate || 1, uname: i.uname || p.unit || '' }); }); };
   if (draftId) {
     const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', 'kiem').maybeSingle());
     if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = '#/kiemkho'; return; }
     init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
   } else if (KPRE.copy) { fromData(KPRE.copy); KPRE.copy = null; }
   const gv = can('gia_von');
-  const dif = it => it.actual == null ? null : it.actual - it.p.stock;
-  const dataOf = D => ({ note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, actual: i.actual })) });
+  const dif = it => it.actual == null ? null : it.actual * (+it.rate || 1) - it.p.stock;
+  const dataOf = D => ({ note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, actual: i.actual, rate: i.rate, uname: i.uname })) });
   docEditor(m, {
     title: init.draft ? `Kiểm kho · ${esc(init.draft.code)} ${cBadge('draft')}` : 'Kiểm kho', back: '#/kiemkho', init, allowAll: true, allowGroup: true, focusFirst: true, filterP: p => p.track_stock,
     tabs: [['all', 'Tất cả', () => true], ['khop', 'Khớp', it => it.actual != null && dif(it) === 0], ['lech', 'Lệch', it => it.actual != null && dif(it) !== 0], ['chua', 'Chưa kiểm', it => it.actual == null]],
@@ -638,18 +650,20 @@ async function checkEditor(m, draftId) {
       ...(gv ? [{ k: 'dv', t: 'Giá trị lệch', type: 'show', show: it => it.actual == null ? '' : money(Math.round(dif(it) * it.p.cost)) }] : [])],
     side: D => { const done = D.items.filter(i => i.actual != null); const up = done.filter(i => dif(i) > 0), down = done.filter(i => dif(i) < 0); const sq = l => l.reduce((s, i) => s + dif(i), 0), sv = l => l.reduce((s, i) => s + Math.round(dif(i) * i.p.cost), 0);
       return `<h2>Phiếu kiểm kho</h2><div class="sumrow"><span>Mã kiểm kho</span><b>${D.draft ? esc(D.draft.code) : '<span class="mute">Mã phiếu tự động</span>'}</b></div><div class="sumrow"><span>Trạng thái</span><b>Phiếu tạm</b></div>
-      ${kvGrid([['Người kiểm', esc(S.me.name)], ['Đã kiểm', `${done.length}/${D.items.length} mặt hàng`], ['Tổng SL thực tế', qtyF(done.reduce((s, i) => s + i.actual, 0))], ['Lệch tăng', `<span class="green">+${qtyF(sq(up))}</span>${gv ? ` <span class="mute small">(${money(sv(up))})</span>` : ''}`], ['Lệch giảm', `<span class="red">${qtyF(sq(down))}</span>${gv ? ` <span class="mute small">(${money(sv(down))})</span>` : ''}`], ['Tổng chênh lệch', qtyF(sq(done)) + (gv ? ` <span class="mute small">(${money(sv(done))})</span>` : '')]])}
+      ${kvGrid([['Người kiểm', esc(S.me.name)], ['Đã kiểm', `${done.length}/${D.items.length} mặt hàng`], ['Tổng SL thực tế', qtyF(done.reduce((s, i) => s + i.actual * (+i.rate || 1), 0))], ['Lệch tăng', `<span class="green">+${qtyF(sq(up))}</span>${gv ? ` <span class="mute small">(${money(sv(up))})</span>` : ''}`], ['Lệch giảm', `<span class="red">${qtyF(sq(down))}</span>${gv ? ` <span class="mute small">(${money(sv(down))})</span>` : ''}`], ['Tổng chênh lệch', qtyF(sq(done)) + (gv ? ` <span class="mute small">(${money(sv(done))})</span>` : '')]])}
       <label class="f"><span>Ghi chú</span><textarea id="knote" rows="2">${esc(D.note || '')}</textarea></label><p class="mute small">Hàng chưa nhập số thực tế (mục "Chưa kiểm") sẽ không bị thay đổi tồn kho.</p><p class="err" id="kerr"></p>
       <div class="btn2"><button class="btn xl" id="ksave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri xl" id="kok"${done.length ? '' : ' disabled'}>Hoàn thành</button></div>`; },
     bindSide: (el, D) => {
       $('#knote', el).onchange = e => { D.note = e.target.value; };
       $('#ksave', el).onclick = async e => {
         busy(e.target, true);
-        try { const done = D.items.filter(i => i.actual != null); const r = await rpc('bh_draft_save', { p: { id: D.draft ? D.draft.id : null, kind: 'kiem', data: dataOf(D), summary: { act: done.reduce((s, i) => s + i.actual, 0), n: D.items.length, checked: done.length } } }); toast('Đã lưu tạm ' + r.code); location.hash = '#/kiemkho'; }
+        try { const done = D.items.filter(i => i.actual != null); const r = await rpc('bh_draft_save', { p: { id: D.draft ? D.draft.id : null, kind: 'kiem', data: dataOf(D), summary: { act: done.reduce((s, i) => s + i.actual * (+i.rate || 1), 0), n: D.items.length, checked: done.length } } }); toast('Đã lưu tạm ' + r.code); location.hash = '#/kiemkho'; }
         catch (er) { $('#kerr', el).textContent = er.message; busy(e.target, false); }
       };
       $('#kok', el).onclick = async e => {
-        const items = D.items.filter(i => i.actual != null).map(i => ({ product_id: i.p.id, actual: i.actual })), miss = D.items.length - items.length;
+        // cùng một hàng có thể đếm ở nhiều đơn vị (vd 3 thùng + 5 chai): cộng dồn về đơn vị cơ bản
+        const agg = new Map(); D.items.filter(i => i.actual != null).forEach(i => agg.set(i.p.id, (agg.get(i.p.id) || 0) + i.actual * (+i.rate || 1)));
+        const items = [...agg].map(([product_id, actual]) => ({ product_id, actual })), miss = new Set(D.items.filter(i => i.actual == null && !agg.has(i.p.id)).map(i => i.p.id)).size;
         if (!await confirmBox(`Cân bằng tồn kho cho <b>${items.length}</b> mặt hàng theo số thực tế?${miss ? `<br><span class="mute">${miss} mặt hàng chưa kiểm sẽ giữ nguyên tồn kho.</span>` : ''}`, 'Hoàn thành', false)) return;
         busy(e.target, true);
         try { const r = await rpc('bh_stock_check', { p: { items, note: D.note || '', draft_id: D.draft ? D.draft.id : null } }); toast('Đã cân bằng kho ' + r.code); await loadProducts(); location.hash = '#/kiemkho'; } catch (er) { $('#kerr', el).textContent = er.message; busy(e.target, false); }
@@ -704,19 +718,19 @@ async function writeoffEditor(m, kind = 'huy', draftId) {
   await ensure('p');
   const nb = kind === 'noibo', route = nb ? '#/xuatnoibo' : '#/xuathuy', gv = can('gia_von');
   const init = { items: [] };
-  const fromData = dd => { init.reason = dd.reason || ''; init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, qty: +i.qty || 1, note: i.note || '' }); }); };
+  const fromData = dd => { init.reason = dd.reason || ''; init.note = dd.note || ''; (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id && x.track_stock); if (p) init.items.push({ p, qty: +i.qty || 1, note: i.note || '', rate: +i.rate || 1, uname: i.uname || p.unit || '' }); }); };
   if (draftId) {
     const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', kind).maybeSingle());
     if (!d) { toast('Phiếu tạm không còn (có thể đã hoàn thành)', true); location.hash = route; return; }
     init.draft = { id: d.id, code: d.code }; fromData(d.data || {});
   } else if (XPRE.copy) { fromData(XPRE.copy); XPRE.copy = null; }
-  const dataOf = D => ({ reason: D.reason || '', note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, note: i.note || '' })) });
+  const dataOf = D => ({ reason: D.reason || '', note: D.note || '', items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, note: i.note || '', rate: i.rate, uname: i.uname })) });
   docEditor(m, {
     title: init.draft ? `${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'} · ${esc(init.draft.code)} ${wBadge('draft')}` : nb ? 'Xuất dùng nội bộ' : 'Xuất hủy hàng', back: route, init, filterP: p => p.track_stock, allowGroup: true,
-    cols: [{ k: 'qty', t: nb ? 'SL xuất' : 'SL hủy', type: 'qty' }, ...(gv ? [{ k: 'gv', t: 'Giá vốn', type: 'show', show: it => money(it.p.cost) }] : [])], line: gv ? it => it.p.cost * it.qty : null, lineT: nb ? 'Giá trị xuất' : 'Giá trị hủy', noLineEdit: true, extra: { note: true },
+    cols: [{ k: 'qty', t: nb ? 'SL xuất' : 'SL hủy', type: 'qty' }, ...(gv ? [{ k: 'gv', t: 'Giá vốn', type: 'show', show: it => money(it.p.cost * (+it.rate || 1)) }] : [])], line: gv ? it => it.p.cost * baseQ(it, 'qty') : null, lineT: nb ? 'Giá trị xuất' : 'Giá trị hủy', noLineEdit: true, extra: { note: true },
     side: D => `<h2>${nb ? 'Phiếu xuất dùng nội bộ' : 'Phiếu xuất hủy'}</h2><div class="sumrow"><span>Mã phiếu</span><b>${D.draft ? esc(D.draft.code) : '<span class="mute">Mã phiếu tự động</span>'}</b></div><div class="sumrow"><span>Trạng thái</span><b>Phiếu tạm</b></div>
-      ${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], [nb ? 'Tổng SL xuất' : 'Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], gv && [nb ? 'Tổng giá trị xuất' : 'Tổng giá trị hủy', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * i.qty), 0))]])}
-      ${D.items.some(i => i.qty > i.p.stock) ? `<p class="warnline">Có hàng ${nb ? 'xuất' : 'hủy'} nhiều hơn tồn kho.</p>` : ''}
+      ${kvGrid([['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], [nb ? 'Tổng SL xuất' : 'Tổng SL hủy', qtyF(D.items.reduce((s, i) => s + baseQ(i, 'qty'), 0))], gv && [nb ? 'Tổng giá trị xuất' : 'Tổng giá trị hủy', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * baseQ(i, 'qty')), 0))]])}
+      ${D.items.some(i => baseQ(i, 'qty') > i.p.stock) ? `<p class="warnline">Có hàng ${nb ? 'xuất' : 'hủy'} nhiều hơn tồn kho.</p>` : ''}
       <label class="f"><span>Lý do</span><input id="wr" list="wrl" value="${esc(D.reason || '')}" placeholder="${nb ? 'Pha chế thử, dùng cho nhân viên…' : 'Hàng hỏng, hết hạn…'}"><datalist id="wrl">${(nb ? ['Pha chế thử', 'Dùng cho nhân viên', 'Dùng trưng bày', 'Tặng khách'] : ['Hàng hỏng', 'Hết hạn sử dụng', 'Mất hàng', 'Hàng lỗi từ nhà cung cấp']).map(x => `<option value="${x}">`).join('')}</datalist></label>
       <label class="f"><span>Ghi chú</span><textarea id="wn" rows="2">${esc(D.note || '')}</textarea></label><p class="err" id="werr"></p>
       <div class="btn2"><button class="btn xl" id="wsave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri xl" id="wok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button></div>`,
@@ -726,7 +740,7 @@ async function writeoffEditor(m, kind = 'huy', draftId) {
       $('#wok', el).onclick = async e => {
         if (!await confirmBox(`${nb ? 'Xuất dùng nội bộ' : 'Xuất hủy'} <b>${D.items.length}</b> mặt hàng? Tồn kho sẽ bị trừ.`, 'Hoàn thành', false)) return;
         busy(e.target, true);
-        try { const r = await rpc('bh_writeoff', { p: { kind, draft_id: D.draft ? D.draft.id : null, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, note: i.note || '' })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã tạo phiếu ' + r.code); await loadProducts(); location.hash = route; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); }
+        try { const r = await rpc('bh_writeoff', { p: { kind, draft_id: D.draft ? D.draft.id : null, items: D.items.map(i => ({ product_id: i.p.id, qty: baseQ(i, 'qty'), note: unitNote(i, 'qty', i.note) })), reason: $('#wr', el).value, note: $('#wn', el).value } }); toast('Đã tạo phiếu ' + r.code); await loadProducts(); location.hash = route; } catch (er) { $('#werr', el).textContent = er.message; busy(e.target, false); }
       };
     }
   });

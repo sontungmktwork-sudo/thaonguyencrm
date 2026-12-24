@@ -1,7 +1,7 @@
 // Nhiều chi nhánh: chuyển hàng, thiết lập chi nhánh, tồn theo chi nhánh
 import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, exportXlsx, icon, scanCode, isAdmin, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, dt, busy, badge, listPage, kvGrid, TIME_FILTER, startOf, endOf, table, loadBranches, branchName, myBranches, loadProducts } from './core.js';
 import { addPrint, printTransfer } from './print.js';
-import { docEditor, noPerm } from './goods.js';
+import { docEditor, noPerm, baseQ } from './goods.js';
 
 const TST = { tam: ['Phiếu tạm', ''], dang_chuyen: ['Đang chuyển', 'amber'], da_nhan: ['Đã nhận', 'green'], huy: ['Đã hủy', 'red'] };
 const CH = {};
@@ -106,12 +106,12 @@ async function transferEditor(m) {
   await loadDst(init.to);
   docEditor(m, {
     title: ed ? 'Sửa phiếu chuyển ' + esc(ed.code) : 'Chuyển hàng', back: '#/chuyenhang', init, filterP: p => p.track_stock && p.kind === 'hang',
-    cols: [{ k: 'qty', t: 'SL chuyển', type: 'qty' }, { k: 'dst', t: 'Tồn CN nhận', type: 'show', show: it => `<span class="mute">${qtyF(dst[it.p.id] || 0)}</span>` }], line: gv ? it => it.p.cost * it.qty : null, extra: { serial: 'pick' },
+    cols: [{ k: 'qty', t: 'SL chuyển', type: 'qty' }, { k: 'dst', t: 'Tồn CN nhận', type: 'show', show: it => `<span class="mute">${qtyF(dst[it.p.id] || 0)}</span>` }], line: gv ? it => it.p.cost * baseQ(it, 'qty') : null, extra: { serial: 'pick' },
     side: D => `<h2>Phiếu chuyển hàng</h2>
-      ${kvGrid([['Từ chi nhánh', esc(branchName(S.branch))], ['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL chuyển', qtyF(D.items.reduce((s, i) => s + i.qty, 0))], gv && ['Giá trị chuyển', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * i.qty), 0))]])}
+      ${kvGrid([['Từ chi nhánh', esc(branchName(S.branch))], ['Người tạo', esc(S.me.name)], ['Số mặt hàng', D.items.length], ['Tổng SL chuyển', qtyF(D.items.reduce((s, i) => s + baseQ(i, 'qty'), 0))], gv && ['Giá trị chuyển', money(D.items.reduce((s, i) => s + Math.round(i.p.cost * baseQ(i, 'qty')), 0))]])}
       <label class="f"><span>Tới chi nhánh</span><select id="tto">${others.map(b => `<option value="${b.id}"${D.to === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
       <label class="f"><span>Ghi chú</span><textarea id="tn" rows="2">${esc(D.note || '')}</textarea></label>
-      ${D.items.some(i => i.qty > i.p.stock) ? '<p class="warnline">Có hàng chuyển nhiều hơn tồn kho của chi nhánh này.</p>' : ''}<p class="err" id="terr"></p>
+      ${D.items.some(i => baseQ(i, 'qty') > i.p.stock) ? '<p class="warnline">Có hàng chuyển nhiều hơn tồn kho của chi nhánh này.</p>' : ''}<p class="err" id="terr"></p>
       <div class="row2"><button class="btn wide" id="tsave"${D.items.length ? '' : ' disabled'}>Lưu tạm</button><button class="btn pri wide" id="tok"${D.items.length ? '' : ' disabled'}>Hoàn thành</button></div>`,
     bindSide: (el, D, redraw) => {
       redrawAll = redraw;
@@ -119,7 +119,7 @@ async function transferEditor(m) {
       const go = send => async e => {
         busy(e.target, true);
         try {
-          const r = await rpc('bh_transfer_save', { p: { id: D.id, to_branch: +$('#tto', el).value, note: $('#tn', el).value, send, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, serials: i.serials })) } });
+          const r = await rpc('bh_transfer_save', { p: { id: D.id, to_branch: +$('#tto', el).value, note: $('#tn', el).value, send, items: D.items.map(i => ({ product_id: i.p.id, qty: baseQ(i, 'qty'), serials: i.serials })) } });
           toast(send ? `Đã chuyển hàng – phiếu ${r.code}` : `Đã lưu tạm phiếu ${r.code}`); S.loaded.p = 0; location.hash = '#/chuyenhang';
         } catch (er) { $('#terr', el).textContent = er.message; busy(e.target, false); }
       };

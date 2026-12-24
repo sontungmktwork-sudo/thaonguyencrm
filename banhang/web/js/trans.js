@@ -7,7 +7,7 @@ import {
 , qrUrl
 } from './core.js';
 import { addPrint, printReturn, printPurchaseReturn, printPurchase, printInvoiceA4, printDoc } from './print.js';
-import { docEditor, noPerm, pickSerials, printLabels } from './goods.js';
+import { docEditor, noPerm, pickSerials, printLabels, baseQ, baseP, unitNote } from './goods.js';
 import { loadToPOS } from './pos.js';
 import { PO_PRE } from './promo.js';
 
@@ -552,7 +552,7 @@ async function purchaseEditor(m, draftId) {
   const fromData = dd => {
     init.sup = dd.sup || null; init.discount = dd.discount || 0; init.paid = dd.paid == null ? null : dd.paid; init.method = dd.method || 'tien_mat'; init.note = dd.note || '';
     if (dd.po_id) init.po = { id: dd.po_id, code: dd.po_code || '' };
-    (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty || 1, cost: i.cost == null ? p.cost : +i.cost, disc: +i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials }); });
+    (dd.items || []).forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty || 1, cost: i.cost == null ? p.cost : +i.cost, disc: +i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials, rate: +i.rate || 1, uname: i.uname || p.unit || '' }); });
   };
   if (draftId) {
     const d = ok(await sb.from('bh_drafts').select('*').eq('id', +draftId).eq('kind', 'nhap').maybeSingle());
@@ -561,7 +561,7 @@ async function purchaseEditor(m, draftId) {
   } else if (PRE.copy) { fromData(PRE.copy); PRE.copy = null; }
   else if (PO_PRE.po) { const po = PO_PRE.po; PO_PRE.po = null; init.po = po; init.sup = po.supplier_id; init.note = 'Từ ' + po.code; init.discount = po.discount || 0; po.items.forEach(i => { const p = S.products.find(x => x.id === i.product_id); if (p) init.items.push({ p, qty: +i.qty, cost: +i.cost, disc: +i.disc || 0, note: i.note || '' }); }); }
   const dataOf = D => ({ sup: D.sup || null, discount: D.discount || 0, paid: D.paid == null ? null : D.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null, po_code: D.po ? D.po.code : null,
-    items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, cost: i.cost, disc: i.disc || 0, note: i.note || '', lot: i.lot, serials: i.serials })) });
+    items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, cost: i.cost, disc: i.disc || 0, note: i.note || '', rate: i.rate, uname: i.uname, lot: i.lot, serials: i.serials })) });
   docEditor(m, {
     title: init.draft ? `Nhập hàng · ${esc(init.draft.code)} ${pBadge('draft')}` : init.po ? 'Nhập hàng từ ' + esc(init.po.code) : 'Nhập hàng', back: '#/nhaphang', init,
     cols: [{ k: 'qty', t: 'Số lượng', type: 'qty' }, { k: 'cost', t: 'Đơn giá', type: 'money', def: p => p.cost }, { k: 'disc', t: 'Giảm giá', type: 'money', def: () => 0 }],
@@ -589,7 +589,7 @@ async function purchaseEditor(m, draftId) {
       $('#nok', el).onclick = async e => {
         const t = tot(D); if (t.paid < t.t && !D.sup) { $('#nerr', el).textContent = 'Chọn nhà cung cấp để ghi nợ phần chưa trả'; return; }
         busy(e.target, true);
-        try { const r = await rpc('bh_purchase', { p: { draft_id: D.draft ? D.draft.id : null, supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, price: i.cost, discount: i.disc || 0, note: i.note || '', lot: i.p.track_lot && i.lot && i.lot.lot_no ? i.lot : undefined, serials: i.p.track_serial ? (i.serials || []) : undefined })), discount: D.discount || 0, paid: t.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null } }); toast('Đã nhập hàng ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/nhaphang'; }
+        try { const r = await rpc('bh_purchase', { p: { draft_id: D.draft ? D.draft.id : null, supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: baseQ(i, 'qty'), price: baseP(i, i.cost), discount: baseP(i, i.disc || 0), note: unitNote(i, 'qty', i.note), lot: i.p.track_lot && i.lot && i.lot.lot_no ? i.lot : undefined, serials: i.p.track_serial ? (i.serials || []) : undefined })), discount: D.discount || 0, paid: t.paid, method: D.method, note: D.note || '', po_id: D.po ? D.po.id : null } }); toast('Đã nhập hàng ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/nhaphang'; }
         catch (er) { $('#nerr', el).textContent = er.message; busy(e.target, false); }
       };
     }
@@ -635,7 +635,7 @@ async function purchaseReturnEditor(m) {
       $('#tr', el).onchange = e => { D.rec = parseMoney(e.target.value); redraw(); };
       $('#tnn', el).onchange = e => { D.note = e.target.value; };
       $$('.meth .chip', el).forEach(b => b.onclick = () => { D.method = b.dataset.m; redraw(); });
-      $('#tok', el).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_purchase_return', { p: { supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: i.qty, price: i.price })), received: D.rec == null ? tot(D) : D.rec, method: D.method, note: D.note || '' } }); toast('Đã trả hàng nhập ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/trahangnhap'; } catch (er) { $('#terr', el).textContent = er.message; busy(e.target, false); } };
+      $('#tok', el).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_purchase_return', { p: { supplier_id: D.sup, items: D.items.map(i => ({ product_id: i.p.id, qty: baseQ(i, 'qty'), price: baseP(i, i.price) })), received: D.rec == null ? tot(D) : D.rec, method: D.method, note: D.note || '' } }); toast('Đã trả hàng nhập ' + r.code); await Promise.all([loadProducts(), loadSuppliers()]); location.hash = '#/trahangnhap'; } catch (er) { $('#terr', el).textContent = er.message; busy(e.target, false); } };
     }
   });
 }

@@ -1,5 +1,5 @@
 // Báo cáo (bộ lọc bên trái kiểu KiotViet) + Thiết lập cửa hàng, tài khoản
-import { confirmBox, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName, loadCats, catName } from './core.js';
+import { confirmBox, moneyInputs, parseMoney, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName, loadCats, catName } from './core.js';
 
 const RV = { sub: {}, kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
 const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho'], ['xnt', 'Xuất nhập tồn']];
@@ -234,7 +234,19 @@ export async function pageSettings(m) {
       <h2 class="span2">Bán hàng</h2>
       <label class="chk span2"><input type="checkbox" name="neg" ${sh.allowNegative !== false ? 'checked' : ''}> Cho phép bán hàng khi hết tồn kho</label>
       <label class="chk span2"><input type="checkbox" name="lowc" ${sh.warnBelowCost !== false ? 'checked' : ''}> Cảnh báo khi bán thấp hơn giá vốn</label>
-      <div class="mfoot span2"><button class="btn pri">Lưu</button></div></form>`;
+      <div class="mfoot span2"><button class="btn pri">Lưu</button></div></form>
+      <form class="card" id="dlf"><h2>Giới hạn giảm giá của nhân viên</h2><p class="mute small">Mức giảm giá tay tối đa trên mỗi hóa đơn (gồm giảm giá từng dòng hàng, sửa giá thấp hơn và giảm giá hóa đơn; không tính khuyến mại tự động). Để trống = không giới hạn. Chủ cửa hàng và quản lý không bị giới hạn. Nhân viên phải có quyền "Sửa giá, giảm giá" thì mới giảm được.</p>
+      <div class="tw"><table class="dt"><thead><tr><th>Nhân viên</th><th class="n">Tối đa (% hóa đơn)</th><th class="n">Tối đa (đồng / hóa đơn)</th></tr></thead><tbody id="dlb"><tr><td colspan="3" class="mute">Đang tải…</td></tr></tbody></table></div>
+      <div class="mfoot"><button class="btn pri">Lưu giới hạn</button></div></form>`;
+    (async () => {
+      const lim = ((ok(await sb.from('bh_settings').select('value').eq('key', 'disc_limits').maybeSingle()) || {}).value) || {};
+      const st = S.staff.filter(x => x.active && x.role === 'staff');
+      $('#dlb').innerHTML = st.length ? st.map(x => `<tr><td><b>${esc(x.name)}</b> <span class="mute small">${esc(x.username)}${(x.perms || {}).sua_gia ? '' : ' · chưa có quyền giảm giá'}</span></td><td class="n"><input class="sm dlp" data-u="${esc(x.username)}" inputmode="decimal" style="width:90px" value="${(lim[x.username] || {}).pct || ''}" placeholder="—"></td><td class="n"><input class="sm money dla" data-u="${esc(x.username)}" inputmode="numeric" style="width:120px" value="${(lim[x.username] || {}).amt ? money(lim[x.username].amt) : ''}" placeholder="—"></td></tr>`).join('') : '<tr><td colspan="3" class="mute">Chưa có nhân viên (vai trò nhân viên)</td></tr>';
+      moneyInputs($('#dlf'));
+      $('#dlf').onsubmit = async e => { e.preventDefault(); const v = {};
+        $$('.dlp').forEach(i => { const u = i.dataset.u, pc = Math.min(100, Math.max(0, parseFloat(String(i.value).replace(',', '.')) || 0)), am = parseMoney($(`.dla[data-u="${u}"]`).value); if (pc || am) v[u] = { pct: pc, amt: am }; });
+        try { ok(await sb.from('bh_settings').upsert({ key: 'disc_limits', value: v })); toast('Đã lưu giới hạn giảm giá'); } catch (er) { fail(er); } };
+    })().catch(fail);
     const f = $('#gdf');
     $('#glm').onclick = () => { f.elements.lock.value = lastMonthEnd; }; $('#gyd').onclick = () => { f.elements.lock.value = yd; }; $('#gclr').onclick = () => { f.elements.lock.value = ''; };
     f.onsubmit = async e => {
