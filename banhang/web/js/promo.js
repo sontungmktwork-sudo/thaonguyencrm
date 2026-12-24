@@ -4,7 +4,7 @@ import { addPrint, printPO } from './print.js';
 import { noPerm, docEditor } from './goods.js';
 import { supplierBox, bindSupplier } from './trans.js';
 
-export const PKIND = { invoice_discount: 'Hóa đơn – Giảm giá hóa đơn', invoice_gift: 'Hóa đơn – Tặng hàng', item_discount: 'Hàng hóa – Giảm giá hàng', buy_get: 'Hàng hóa – Mua hàng tặng hàng' };
+export const PKIND = { invoice_discount: 'Hóa đơn – Giảm giá hóa đơn', invoice_gift: 'Hóa đơn – Tặng hàng', item_discount: 'Hàng hóa – Giảm giá hàng', buy_get: 'Hàng hóa – Mua hàng tặng hàng', qty_price: 'Hàng hóa – Giá bán theo số lượng mua', buy_discount: 'Hàng hóa – Mua hàng giảm giá hàng' };
 const DOWS = [[1, 'T2'], [2, 'T3'], [3, 'T4'], [4, 'T5'], [5, 'T6'], [6, 'T7'], [7, 'CN']];
 const pname = id => (S.products.find(p => p.id === +id) || {}).name || '?';
 const toLocal = v => v ? new Date(new Date(v).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
@@ -15,6 +15,9 @@ export function promoText(p) {
   if (p.kind === 'invoice_discount') return `Hóa đơn từ ${money(c.min_total || 0)}: giảm ${val}${r.max ? ` (tối đa ${money(r.max)})` : ''}`;
   if (p.kind === 'invoice_gift') return `Hóa đơn từ ${money(c.min_total || 0)}: tặng ${qtyF(r.qty || 1)} ${esc(pname(r.product_id))}`;
   if (p.kind === 'item_discount') return `${c.all ? 'Tất cả hàng' : [...(c.cat_ids || []).map(id => 'nhóm ' + catName(id)), ...(c.product_ids || []).map(pname)].join(', ') || '—'}${c.min_qty ? `, mua từ ${qtyF(c.min_qty)}` : ''}: giảm ${val}`;
+  const scopeT = () => c.all ? 'Tất cả hàng' : [...(c.cat_ids || []).map(id => 'nhóm ' + catName(id)), ...(c.product_ids || []).map(pname)].join(', ') || '—';
+  if (p.kind === 'qty_price') return `${esc(scopeT())}: ${(r.tiers || []).slice().sort((a, b) => a.min_qty - b.min_qty).map(t => `từ ${qtyF(t.min_qty)} → ${t.pct != null ? 'giảm ' + t.pct + '%' : money(t.price)}`).join('; ')}`;
+  if (p.kind === 'buy_discount') return `Mua ${qtyF(c.qty || 1)} ${esc(pname(c.product_id))}: ${esc(pname(r.product_id))} ${val.startsWith('giá') ? 'bán ' + val : 'giảm ' + val}${r.qty ? ` (tối đa ${qtyF(r.qty)} sp mỗi lần mua)` : ''}`;
   return `Mua ${qtyF(c.qty || 1)} ${esc(pname(c.product_id))} tặng ${qtyF(r.qty || 1)} ${esc(pname(r.product_id))}`;
 }
 
@@ -59,14 +62,19 @@ async function promoForm(p, after) {
   $$('.tabs .tab', sh).forEach(b => b.onclick = () => { $$('.tabs .tab', sh).forEach(x => x.classList.toggle('on', x === b)); $$('.fpane', sh).forEach(t => { t.hidden = t.dataset.t !== b.dataset.t; }); });
   $$('#pdw .pill,#pgr .pill', sh).forEach(b => b.onclick = () => b.classList.toggle('on'));
   const valBox = (opts) => `<div class="row"><select id="rv_t">${opts.map(([k, l]) => `<option value="${k}"${st.reward[k] != null ? ' selected' : ''}>${l}</option>`).join('')}</select><input id="rv_v" class="grow" inputmode="decimal" value="${st.reward.pct ?? (st.reward.amount != null ? money(st.reward.amount) : st.reward.price != null ? money(st.reward.price) : '')}"></div>`;
-  const draw = () => {
+  const draw = keep => {
+    if (!keep && st.kind === 'qty_price' && $('.tiers', sh)) st.reward.tiers = $$('.tiers tbody tr', sh).map(tr => ({ min_qty: parseQty($('.t_q', tr).value), price: parseMoney($('.t_p', tr).value) }));
     const c = st.cond, r = st.reward, el = $('#pcond', sh);
     if (st.kind === 'invoice_discount') el.innerHTML = `<div class="fgrid"><label class="f"><span>Tổng tiền hàng từ</span><input class="money" id="c_min" value="${money(c.min_total || 0)}"></label><div class="f"><span>Giảm</span>${valBox([['amount', 'VND'], ['pct', '%']])}</div><label class="f"><span>Giảm tối đa (khi giảm %, 0 = không giới hạn)</span><input class="money" id="r_max" value="${money(r.max || 0)}"></label></div>`;
     else if (st.kind === 'invoice_gift') el.innerHTML = `<div class="fgrid"><label class="f"><span>Tổng tiền hàng từ</span><input class="money" id="c_min" value="${money(c.min_total || 0)}"></label><label class="f"><span>Hàng tặng</span><select id="r_p">${prodOpts(r.product_id)}</select></label><label class="f"><span>Số lượng tặng</span><input id="r_q" inputmode="decimal" value="${r.qty || 1}"></label></div>`;
     else if (st.kind === 'buy_get') el.innerHTML = `<div class="fgrid"><label class="f"><span>Khi mua hàng</span><select id="c_p">${prodOpts(c.product_id)}</select></label><label class="f"><span>Số lượng mua</span><input id="c_q" inputmode="decimal" value="${c.qty || 1}"></label><label class="f"><span>Được tặng hàng</span><select id="r_p">${prodOpts(r.product_id)}</select></label><label class="f"><span>Số lượng tặng</span><input id="r_q" inputmode="decimal" value="${r.qty || 1}"></label><label class="f"><span>Tặng tối đa (lần / hóa đơn, 0 = không giới hạn)</span><input id="r_mt" inputmode="numeric" value="${r.max_times || 0}"></label></div>`;
+    else if (st.kind === 'buy_discount') el.innerHTML = `<div class="fgrid"><label class="f"><span>Khi mua hàng</span><select id="c_p">${prodOpts(c.product_id)}</select></label><label class="f"><span>Số lượng mua</span><input id="c_q" inputmode="decimal" value="${c.qty || 1}"></label><label class="f"><span>Được giảm giá hàng</span><select id="r_p">${prodOpts(r.product_id)}</select></label><div class="f"><span>Mức giảm trên mỗi sản phẩm</span>${valBox([['pct', '% giảm'], ['amount', 'Giảm VND'], ['price', 'Bán với giá']])}</div><label class="f"><span>Số sản phẩm được giảm mỗi lần mua (0 = tất cả)</span><input id="r_q" inputmode="decimal" value="${r.qty || 0}"></label></div><p class="mute small">Vd: mua 1 thùng bia được giảm 50% cho 1 gói đá; mua 2 lần thì 2 gói được giảm.</p>`;
     else {
       el.innerHTML = `<div class="f"><span>Áp dụng cho</span><div class="pills" id="c_scope">${[['all', 'Tất cả hàng'], ['cat', 'Theo nhóm hàng'], ['prod', 'Hàng cụ thể']].map(([k, l]) => `<button type="button" class="pill${(c.all ? 'all' : (c.product_ids || []).length ? 'prod' : (c.cat_ids || []).length ? 'cat' : st.scope || 'all') === k ? ' on' : ''}" data-v="${k}">${l}</button>`).join('')}</div></div><div id="c_list"></div>
-        <div class="fgrid"><label class="f"><span>Mua từ số lượng (mỗi dòng hàng)</span><input id="c_mq" inputmode="decimal" value="${c.min_qty || 0}"></label><div class="f"><span>Mức ưu đãi trên mỗi sản phẩm</span>${valBox([['pct', '% giảm'], ['amount', 'Giảm VND'], ['price', 'Bán với giá']])}</div></div>`;
+        ${st.kind === 'qty_price' ? `<div class="f"><span>Bảng giá theo số lượng mua (mỗi dòng hàng)</span><table class="dt tiers"><thead><tr><th>Mua từ số lượng</th><th>Giá bán mỗi sản phẩm</th><th></th></tr></thead><tbody>${(r.tiers && r.tiers.length ? r.tiers : [{ min_qty: '', price: '' }]).map((t, k) => `<tr><td><input class="sm t_q" inputmode="decimal" value="${t.min_qty ?? ''}" placeholder="vd: 10"></td><td><input class="sm money t_p" inputmode="numeric" value="${t.price != null && t.price !== '' ? money(t.price) : ''}" placeholder="vd: 45,000"></td><td><button type="button" class="cx t_x" data-k="${k}">×</button></td></tr>`).join('')}</tbody></table><button type="button" class="btn sm ol" id="t_add">+ Thêm bậc giá</button><p class="mute small">Vd: mua từ 5 gói giá 48.000đ, từ 10 gói giá 45.000đ. Mua dưới bậc thấp nhất thì bán giá thường.</p></div>`
+          : `<div class="fgrid"><label class="f"><span>Mua từ số lượng (mỗi dòng hàng)</span><input id="c_mq" inputmode="decimal" value="${c.min_qty || 0}"></label><div class="f"><span>Mức ưu đãi trên mỗi sản phẩm</span>${valBox([['pct', '% giảm'], ['amount', 'Giảm VND'], ['price', 'Bán với giá']])}</div></div>`}`;
+      const readT = () => { r.tiers = $$('.tiers tbody tr', sh).map(tr => ({ min_qty: parseQty($('.t_q', tr).value), price: parseMoney($('.t_p', tr).value) })); };
+      const ta = $('#t_add', sh); if (ta) { ta.onclick = () => { readT(); r.tiers.push({ min_qty: '', price: '' }); draw(true); }; $$('.t_x', sh).forEach(b => b.onclick = () => { readT(); r.tiers.splice(+b.dataset.k, 1); draw(true); }); }
       const scope = c.all ? 'all' : (c.product_ids || []).length ? 'prod' : (c.cat_ids || []).length ? 'cat' : st.scope || 'all';
       const cl = $('#c_list', sh);
       if (scope === 'cat') cl.innerHTML = `<div class="pills">${S.cats.map(k => `<button type="button" class="pill c_cat${(c.cat_ids || []).includes(k.id) ? ' on' : ''}" data-v="${k.id}">${esc(k.name)}</button>`).join('') || '<span class="mute">Chưa có nhóm hàng</span>'}</div>`;
@@ -78,7 +86,7 @@ async function promoForm(p, after) {
     }
     moneyInputs(el);
   };
-  $('#pk', sh).onchange = e => { st.kind = e.target.value; st.cond = {}; st.reward = {}; draw(); };
+  $('#pk', sh).onchange = e => { st.kind = e.target.value; st.cond = {}; st.reward = {}; draw(true); };
   draw();
   $('#pok', sh).onclick = async e => {
     const g = id => $('#' + id, sh), c = st.cond, r = {};
@@ -86,6 +94,12 @@ async function promoForm(p, after) {
     if (st.kind === 'invoice_discount') { c.min_total = parseMoney(g('c_min').value); rv(); const mx = parseMoney(g('r_max').value); if (mx) r.max = mx; }
     else if (st.kind === 'invoice_gift') { c.min_total = parseMoney(g('c_min').value); r.product_id = +g('r_p').value; r.qty = parseQty(g('r_q').value) || 1; }
     else if (st.kind === 'buy_get') { c.product_id = +g('c_p').value; c.qty = parseQty(g('c_q').value) || 1; r.product_id = +g('r_p').value; r.qty = parseQty(g('r_q').value) || 1; r.max_times = parseInt(g('r_mt').value) || 0; }
+    else if (st.kind === 'buy_discount') { c.product_id = +g('c_p').value; c.qty = parseQty(g('c_q').value) || 1; r.product_id = +g('r_p').value; r.qty = parseQty(g('r_q').value) || 0; rv(); }
+    else if (st.kind === 'qty_price') {
+      r.tiers = $$('.tiers tbody tr', sh).map(tr => ({ min_qty: parseQty($('.t_q', tr).value), price: parseMoney($('.t_p', tr).value) })).filter(t => t.min_qty > 0 && t.price > 0).sort((a, b) => a.min_qty - b.min_qty);
+      if (!r.tiers.length) { $('#perr', sh).textContent = 'Nhập ít nhất một bậc: số lượng và giá bán'; return; }
+      if (!c.all && !(c.cat_ids || []).length && !(c.product_ids || []).length) { $('#perr', sh).textContent = 'Chọn hàng hoặc nhóm hàng áp dụng'; return; }
+    }
     else { c.min_qty = parseQty(g('c_mq').value); rv(); if (!c.all && !(c.cat_ids || []).length && !(c.product_ids || []).length) c.all = true; }
     const row = { name: g('pn').value.trim(), kind: st.kind, cond: c, reward: r, note: g('pno').value.trim(), active: g('pac').checked,
       start_at: g('ps').value ? new Date(g('ps').value).toISOString() : null, end_at: g('pe').value ? new Date(g('pe').value).toISOString() : null,

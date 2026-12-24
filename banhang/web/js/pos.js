@@ -128,9 +128,10 @@ export async function renderPOS(main) {
     const sh = openModal(`${modalHead('Menu', esc(S.me.name) + ' · ' + ROLES[S.me.role])}<div class="moregrid">
       <a href="#/tongquan">${icon('home')}<span>Quản lý</span></a><a href="#/hoadon">${icon('receipt')}<span>Hóa đơn</span></a><a href="#/dathang">${icon('clip')}<span>Đặt hàng</span></a>
       <a href="#/vandon">${icon('truck')}<span>Vận đơn</span></a><a href="#/trahang">${icon('undo')}<span>Trả hàng</span></a>${can('baocao') ? `<a href="#/baocao?t=cuoingay">${icon('chart')}<span>Báo cáo cuối ngày</span></a>` : ''}
-      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a><a href="#/chotca">${icon('wallet')}<span>Chốt ca</span></a><a href="#" id="mkhach">${icon('users')}<span>Màn hình khách</span></a><a href="#" id="moff">${icon('upload')}<span>Hóa đơn chờ đồng bộ</span></a></div>`);
+      <a href="#" id="mclock">${icon('clock')}<span>Chấm công</span></a><a href="#/chotca">${icon('wallet')}<span>Chốt ca</span></a><a href="#" id="mkhach">${icon('users')}<span>Màn hình khách</span></a><a href="#" id="moff">${icon('upload')}<span>Hóa đơn chờ đồng bộ</span></a><a href="#" id="mkeys">${icon('grid')}<span>Phím tắt (F1)</span></a></div>`);
     $('#mkhach', sh).onclick = e => { e.preventDefault(); openCustomerScreen(); };
     $('#moff', sh).onclick = e => { e.preventDefault(); setTimeout(offlineBox, 50); };
+    $('#mkeys', sh).onclick = e => { e.preventDefault(); setTimeout(keyHelp, 50); };
     $$('a', sh).forEach(a => a.addEventListener('click', () => closeModal()));
     // Trang bán hàng riêng: các mục quản lý mở ở tab khác, màn hình bán hàng vẫn giữ nguyên
     if (S.solo) $$('.moregrid a[href^="#/"]', sh).forEach(a => a.onclick = e => { e.preventDefault(); closeModal(); window.open(location.pathname + a.getAttribute('href'), 'tnbh-main'); });
@@ -140,9 +141,18 @@ export async function renderPOS(main) {
   if (keyHandler) document.removeEventListener('keydown', keyHandler);
   keyHandler = e => {
     if (!$('#pos')) return document.removeEventListener('keydown', keyHandler);
-    if (e.key === 'F3') { e.preventDefault(); q.focus(); }
-    else if (e.key === 'F4') { e.preventDefault(); const c = $('#pcust'); if (c) c.focus(); }
+    if (document.querySelector('.modal') && e.key !== 'F1') { if (e.key === 'F9') { const b = document.querySelector('.modal #ppay'); if (b && !b.disabled) { e.preventDefault(); b.click(); } } return; }
+    const fx = sel => { const el = $(sel); if (el) { el.focus(); if (el.select) el.select(); } else toast('Mục này không có ở chế độ bán hiện tại', true); };
+    if (e.key === 'F1') { e.preventDefault(); if (!document.querySelector('.modal')) keyHelp(); }
+    else if (e.key === 'F2') { e.preventDefault(); const a = $('#tadd'); if (a) a.click(); }
+    else if (e.key === 'F3') { e.preventDefault(); q.focus(); }
+    else if (e.key === 'F4') { e.preventDefault(); fx('#pcust'); }
+    else if (e.key === 'F6') { e.preventDefault(); fx('#pdis'); }
+    else if (e.key === 'F7') { e.preventDefault(); fx('#pnote'); }
+    else if (e.key === 'F8') { e.preventDefault(); fx('#ppaid'); }
     else if (e.key === 'F9') { e.preventDefault(); pay(); }
+    else if (e.key === 'F10') { e.preventDefault(); const r = $('#preprint'); if (r) r.click(); }
+    else if (e.altKey && /^[1-9]$/.test(e.key)) { e.preventDefault(); const i = +e.key - 1; if (P.tabs[i]) { P.cur = i; save(); drawAll(); } }
   };
   document.addEventListener('keydown', keyHandler);
   clearInterval(clockT); clockT = setInterval(() => { const c = $('#pclock'); if (!c) return clearInterval(clockT); c.textContent = new Date().toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }); }, 30000);
@@ -694,4 +704,10 @@ async function reprintLast() {
     await withOldDebt(inv, 'kh');
     printHtml(receiptHtml(inv, its), { size: S.shop.paper || '80mm', copies: S.shop.copies || 1 }); toast('Đang in lại ' + inv.code);
   } catch (e) { fail(e); }
+}
+
+// Bảng phím tắt màn hình bán hàng (như KiotViet)
+function keyHelp() {
+  const K = [['F1', 'Xem bảng phím tắt'], ['F2', 'Thêm hóa đơn mới'], ['F3', 'Tìm hàng hóa (gõ mã, tên hoặc quét mã vạch)'], ['F4', 'Tìm khách hàng'], ['F6', 'Giảm giá hóa đơn'], ['F7', 'Ghi chú hóa đơn'], ['F8', 'Nhập tiền khách đưa'], ['F9', 'Thanh toán'], ['F10', 'In lại hóa đơn vừa bán'], ['Alt + 1…9', 'Chuyển sang hóa đơn thứ 1…9'], ['↑ ↓', 'Tăng / giảm số lượng ở ô số lượng'], ['Enter', 'Thêm hàng đang chọn vào giỏ'], ['Esc', 'Đóng hộp thoại']];
+  openModal(`${modalHead('Phím tắt bán hàng')}<table class="dt keys">${K.map(([k, t]) => `<tr><td><kbd>${k}</kbd></td><td>${t}</td></tr>`).join('')}</table>`);
 }

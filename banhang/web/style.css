@@ -720,3 +720,6 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 .chkcol .chk{display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left}
 .chkcol .chk[hidden]{display:none}
 .pills.wrap{flex-wrap:wrap}
+kbd{display:inline-block;min-width:28px;padding:2px 7px;border:1px solid #c9d2de;border-bottom-width:2px;border-radius:5px;background:#f6f8fb;font:600 12.5px Arial;text-align:center}
+.dt.keys td{padding:6px 10px}
+.tiers input{width:100%}
