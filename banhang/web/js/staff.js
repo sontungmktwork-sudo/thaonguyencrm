@@ -1,5 +1,5 @@
 // Nhân viên: Danh sách nhân viên, Ca làm việc, Chấm công, Bảng lương
-import { branchName, S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, PERM_GROUPS, CS_PERMS, CS_SCOPES, permOf, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs } from './core.js';
+import { branchName, S, sb, ok, rpc, api, $, $$, esc, money, qtyF, parseMoney, isAdmin, ROLES, PERMS, PERM_GROUPS, CS_PERMS, CS_SCOPES, permOf, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadStaff, dt, ymd, range, busy, badge, icon, listPage, detailTabs, kvGrid, TIME_FILTER, moneyInputs, exportXlsx, startOf, endOf } from './core.js';
 import { noPerm } from './goods.js';
 
 const HR = {};
@@ -8,6 +8,45 @@ const TS_ST = { du: ['Đi làm', 'green'], muon: ['Đi muộn', 'amber'], vang: 
 const tz = d => new Date(d).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
 
 // ======================= DANH SÁCH NHÂN VIÊN =======================
+// Hồ sơ nhân viên như KiotViet
+function profileForm(el, s, after) {
+  const v = s.profile || {}, f = (k, l, t = 'text', ph = '') => `<label class="f"><span>${l}</span><input name="${k}" type="${t}" value="${esc(v[k] || '')}" placeholder="${esc(ph)}"></label>`;
+  el.innerHTML = `<form class="fgrid" id="pff">${f('code', 'Mã nhân viên', 'text', 'Tự động nếu để trống')}${f('title', 'Chức danh', 'text', 'Thu ngân, bán hàng, kho…')}${f('phone', 'Số điện thoại', 'tel')}${f('email', 'Email', 'email')}
+    ${f('birthday', 'Ngày sinh', 'date')}<label class="f"><span>Giới tính</span><select name="gender"><option value="">—</option>${['Nam', 'Nữ'].map(g => `<option${v.gender === g ? ' selected' : ''}>${g}</option>`).join('')}</select></label>
+    ${f('id_no', 'Số CMND/CCCD')}${f('start_date', 'Ngày bắt đầu làm việc', 'date')}<label class="f span2"><span>Địa chỉ</span><input name="address" value="${esc(v.address || '')}"></label>
+    <label class="f span2"><span>Ghi chú</span><textarea name="note" rows="2">${esc(v.note || '')}</textarea></label><p class="err span2" id="pferr"></p><div class="mfoot span2"><button class="btn pri">Lưu hồ sơ</button></div></form>`;
+  $('#pff', el).onsubmit = async e => {
+    e.preventDefault(); const fm = e.target, pf = Object.fromEntries(['code', 'title', 'phone', 'email', 'birthday', 'gender', 'id_no', 'start_date', 'address', 'note'].map(k => [k, fm.elements[k].value.trim()]));
+    try { s.profile = await rpc('bh_staff_profile_save', { p_username: s.username, p_profile: pf }); toast('Đã lưu hồ sơ ' + s.profile.code); profileForm(el, s, after); } catch (er) { $('#pferr', el).textContent = er.message; }
+  };
+}
+// Doanh số của nhân viên: tháng này, tháng trước, hóa đơn gần đây
+async function staffSales(el, s) {
+  const [mf, mt] = range('month'), [lf] = range('lastmonth');
+  const inv = ok(await sb.from('bh_invoices').select('id,code,created_at,customer_name,total,status').eq('staff', s.username).gte('created_at', startOf(lf)).lt('created_at', endOf(mt)).order('created_at', { ascending: false }).limit(2000));
+  const done = inv.filter(i => i.status === 'done'), thisM = done.filter(i => i.created_at >= startOf(mf)), lastM = done.filter(i => i.created_at < startOf(mf));
+  const sum = l => l.reduce((a, i) => a + (+i.total || 0), 0);
+  el.innerHTML = `<div class="kpis"><div class="kpi main"><span>Doanh thu tháng này</span><b>${money(sum(thisM))}</b><small>${thisM.length} hóa đơn</small></div><div class="kpi"><span>Tháng trước</span><b>${money(sum(lastM))}</b><small>${lastM.length} hóa đơn</small></div><div class="kpi"><span>TB / hóa đơn (tháng này)</span><b>${money(thisM.length ? Math.round(sum(thisM) / thisM.length) : 0)}</b></div></div>
+    <h3>Hóa đơn gần đây</h3>${table(inv.slice(0, 30), [{ t: 'Mã hóa đơn', r: i => `<b>${esc(i.code)}</b>` }, { t: 'Thời gian', r: i => dt(i.created_at) }, { t: 'Khách hàng', r: i => esc(i.customer_name || 'Khách lẻ') }, { t: 'Tổng tiền', n: 1, r: i => money(i.total) }, { t: 'Trạng thái', r: i => i.status === 'done' ? badge('Hoàn thành', 'green') : badge('Đã hủy', 'red') }], { empty: 'Chưa có hóa đơn trong 2 tháng gần đây' }).html}`;
+}
+// Tạm ứng lương: phiếu chi "Tạm ứng lương", phiếu thu "Thu hồi tạm ứng"; số còn nợ tự trừ khi làm bảng lương
+async function staffAdvance(el, s) {
+  const [bal, cash] = await Promise.all([rpc('bh_staff_advances'), sb.from('bh_cash').select('*').eq('ref', 'NV:' + s.username).order('created_at', { ascending: false }).limit(200).then(ok)]);
+  const owe = +(bal || {})[s.username] || 0;
+  el.innerHTML = `<div class="debtsum"><div><span>Tạm ứng còn nợ</span><b class="${owe > 0 ? 'red' : ''}">${money(owe)}</b></div></div>
+    <div class="row" style="gap:6px;margin:8px 0"><button class="btn ol" id="adv1">+ Tạm ứng lương</button><button class="btn ol" id="adv2"${owe > 0 ? '' : ' disabled'}>Thu hồi tạm ứng</button></div>
+    ${table(cash, [{ t: 'Mã phiếu', r: c => `<b>${esc(c.code)}</b>` }, { t: 'Thời gian', r: c => dt(c.created_at) }, { t: 'Loại', r: c => esc(c.category) }, { t: 'Phương thức', r: c => METHODS[c.method] || '' }, { t: 'Ghi chú', r: c => esc(c.note || '') }, { t: 'Trạng thái', r: c => c.status === 'done' ? badge('Đã thanh toán', 'green') : badge('Đã hủy', 'red') }, { t: 'Giá trị', n: 1, r: c => `<span class="${c.kind === 'chi' ? 'red' : 'green'}">${c.kind === 'chi' ? '+' : '−'}${money(c.amount)}</span>` }], { empty: 'Chưa tạm ứng lần nào' }).html}
+    <p class="mute small">Khi tạo bảng lương, số tạm ứng còn nợ sẽ tự điền vào cột “Trừ tạm ứng” (sửa được trước khi chốt).</p>`;
+  const form = kind => {
+    const sh = openModal(`${modalHead(kind === 'tam_ung' ? 'Tạm ứng lương' : 'Thu hồi tạm ứng', esc(s.name))}<label class="f"><span>Số tiền</span><input class="money" id="ava" value="${kind === 'thu_hoi' ? money(owe) : ''}" inputmode="numeric"></label>
+      <label class="f"><span>Phương thức</span><select id="avm">${Object.entries(METHODS).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label class="f"><span>Ghi chú</span><input id="avn"></label>
+      <p class="mute small">Sẽ tạo ${kind === 'tam_ung' ? 'phiếu chi' : 'phiếu thu'} trong sổ quỹ (không tính vào kết quả kinh doanh).</p><p class="err" id="averr"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="avok">Lưu</button></div>`);
+    moneyInputs(sh);
+    $('#avok', sh).onclick = async e => { busy(e.target, true); try { const r = await rpc('bh_staff_advance', { p: { username: s.username, kind, amount: parseMoney($('#ava', sh).value), method: $('#avm', sh).value, note: $('#avn', sh).value } }); closeModal(); toast('Đã tạo phiếu ' + r.code); staffAdvance(el, s); } catch (er) { $('#averr', sh).textContent = er.message; busy(e.target, false); } };
+  };
+  $('#adv1', el).onclick = () => form('tam_ung'); $('#adv2', el).onclick = () => form('thu_hoi');
+}
+
 const NV = {};
 export async function pageStaff(m) {
   if (!isAdmin()) return noPerm(m);
@@ -17,13 +56,16 @@ export async function pageStaff(m) {
     filters: [{ k: 'st', t: 'Trạng thái nhân viên', type: 'radio', def: '1', server: false, options: [['1', 'Đang làm việc'], ['0', 'Đã nghỉ'], ['', 'Tất cả']] }],
     actions: `<button class="btn pri" id="sadd">+ Nhân viên</button>`,
     load: async () => { await loadStaff(); sal = ok(await sb.from('bh_salary').select('*')); return S.staff; },
-    keys: s => [s.name, s.username], filter: (rows, st) => rows.filter(s => !st.st || String(+s.active) === st.st),
-    cols: () => [{ t: 'Tên đăng nhập', r: s => esc(s.username) }, { t: 'Tên nhân viên', r: s => `<b>${esc(s.name)}</b>${s.username === S.me.username ? ' ' + badge('Bạn') : ''}` }, { t: 'Vai trò', r: s => ROLES[s.role] }, { t: 'Chi nhánh', r: s => s.role === 'owner' || s.role === 'admin' ? '<span class="mute">Mọi chi nhánh</span>' : s.branches && s.branches.length ? esc(s.branches.map(branchName).filter(Boolean).join(', ')) : '<span class="mute">Mọi chi nhánh</span>' }, { t: 'Lương', r: s => { const x = sal.find(y => y.username === s.username); return x ? `${SAL_TYPE[x.type]}: ${money(x.rate)}` : '<span class="mute">Chưa thiết lập</span>'; } }, { t: 'Trạng thái', r: s => s.active ? badge('Đang làm việc', 'green') : badge('Đã nghỉ', 'red') }],
+    keys: s => [s.name, s.username, (s.profile || {}).code, (s.profile || {}).phone], filter: (rows, st) => rows.filter(s => !st.st || String(+s.active) === st.st),
+    cols: () => [{ t: 'Mã nhân viên', r: s => esc((s.profile || {}).code || '') }, { t: 'Tên đăng nhập', r: s => esc(s.username) }, { t: 'Tên nhân viên', r: s => `<b>${esc(s.name)}</b>${s.username === S.me.username ? ' ' + badge('Bạn') : ''}` }, { t: 'Điện thoại', r: s => esc((s.profile || {}).phone || '') }, { t: 'Chức danh', hide: 1, r: s => esc((s.profile || {}).title || '') }, { t: 'Vai trò', r: s => ROLES[s.role] }, { t: 'Chi nhánh', r: s => s.role === 'owner' || s.role === 'admin' ? '<span class="mute">Mọi chi nhánh</span>' : s.branches && s.branches.length ? esc(s.branches.map(branchName).filter(Boolean).join(', ')) : '<span class="mute">Mọi chi nhánh</span>' }, { t: 'Lương', r: s => { const x = sal.find(y => y.username === s.username); return x ? `${SAL_TYPE[x.type]}: ${money(x.rate)}` : '<span class="mute">Chưa thiết lập</span>'; } }, { t: 'Trạng thái', r: s => s.active ? badge('Đang làm việc', 'green') : badge('Đã nghỉ', 'red') }],
     detail: (s, box, reload) => detailTabs(box, {
       title: `${esc(s.name)} <span class="mute">${esc(s.username)}</span>`,
       tabs: [
         ['info', 'Thông tin', el => { el.innerHTML = kvGrid([['Tên đăng nhập', esc(s.username)], ['Tên nhân viên', esc(s.name)], ['Vai trò', ROLES[s.role]], ['Ngày tạo', dt(s.created_at)], ['Trạng thái', s.active ? 'Đang làm việc' : 'Đã nghỉ']]) + (s.role === 'staff' ? permSummary(s.perms) : '<p class="mute">Toàn quyền (bán hàng và chăm sóc khách hàng).</p>'); }],
+        ['hoso', 'Hồ sơ', el => profileForm(el, s, reload)],
         ['sal', 'Thiết lập lương', el => salaryForm(el, s, sal.find(y => y.username === s.username), reload)],
+        ['sales', 'Bán hàng', el => staffSales(el, s)],
+        ['adv', 'Nợ & tạm ứng', el => staffAdvance(el, s)],
         ['ts', 'Chấm công gần đây', async el => { const t = ok(await sb.from('bh_timesheets').select('*').eq('username', s.username).order('work_date', { ascending: false }).limit(60)); el.innerHTML = table(t, [{ t: 'Ngày', r: x => x.work_date.split('-').reverse().join('/') }, { t: 'Vào', r: x => x.check_in ? tz(x.check_in) : '—' }, { t: 'Ra', r: x => x.check_out ? tz(x.check_out) : '—' }, { t: 'Trạng thái', r: x => badge(...TS_ST[x.status]) }], { empty: 'Chưa có dữ liệu chấm công' }).html; }]
       ],
       actions: `${s.role !== 'owner' && s.username !== S.me.username ? `<button class="btn ${s.active ? 'danger ghost' : ''}" data-a="lock">${s.active ? 'Ngừng làm việc (khóa)' : 'Cho làm việc lại'}</button>` : ''}<button class="btn pri" data-a="edit">Cập nhật</button>`,
@@ -122,7 +164,7 @@ export async function pageTimesheet(m) {
   const [shifts, ts] = await Promise.all([sb.from('bh_shifts').select('*').order('start_time').then(ok), sb.from('bh_timesheets').select('*').gte('work_date', from).lte('work_date', to).then(ok)]);
   const people = isAdmin() ? S.staff.filter(s => s.active) : S.staff.filter(s => s.username === S.me.username);
   const DOW = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'], today = ymd(new Date());
-  m.innerHTML = `<div class="page"><div class="phead"><h1>Bảng chấm công</h1><div class="pact"><button class="btn icon" id="wprev">‹</button><b>${days[0].toLocaleDateString('vi-VN')} – ${days[6].toLocaleDateString('vi-VN')}</b><button class="btn icon" id="wnext">›</button><button class="btn" id="wnow">Tuần này</button></div></div>
+  m.innerHTML = `<div class="page"><div class="phead"><h1>Bảng chấm công</h1><div class="pact"><button class="btn icon" id="wprev">‹</button><b>${days[0].toLocaleDateString('vi-VN')} – ${days[6].toLocaleDateString('vi-VN')}</b><button class="btn icon" id="wnext">›</button><button class="btn" id="wnow">Tuần này</button><button class="btn ol" id="wxf">${icon('download')} Xuất file</button></div></div>
     <div class="legend">${Object.values(TS_ST).map(([l, c]) => `<span class="bdg ${c}">${l}</span>`).join('')}${isAdmin() ? '<span class="mute small">Bấm vào ô để chấm công cho nhân viên</span>' : ''}</div>
     <div class="card flush"><div class="tw"><table class="dt tsg"><thead><tr><th>Nhân viên</th>${days.map((d, i) => `<th class="${ymd(d) === today ? 'today' : ''}">${DOW[i]}<div class="small mute">${d.getDate()}/${d.getMonth() + 1}</div></th>`).join('')}<th class="n">Số công</th></tr></thead><tbody>
     ${people.map(p => { const mine = ts.filter(t => t.username === p.username); return `<tr><td><b>${esc(p.name)}</b></td>${days.map(d => { const ds = ymd(d), cell = mine.filter(t => t.work_date === ds); return `<td class="tsc${isAdmin() ? ' click' : ''}" data-u="${p.username}" data-d="${ds}">${cell.map(t => `<div class="tsi ${TS_ST[t.status][1]}">${esc((shifts.find(s => s.id === t.shift_id) || {}).name || TS_ST[t.status][0])}<small>${t.check_in ? tz(t.check_in) : ''}${t.check_out ? ' – ' + tz(t.check_out) : ''}</small></div>`).join('') || (isAdmin() ? '<span class="tsadd">+</span>' : '')}</td>`; }).join('')}<td class="n"><b>${mine.filter(t => ['du', 'muon'].includes(t.status)).length}</b></td></tr>`; }).join('')}
@@ -130,6 +172,9 @@ export async function pageTimesheet(m) {
   $('#wprev').onclick = () => { CC.start.setDate(CC.start.getDate() - 7); pageTimesheet(m); };
   $('#wnext').onclick = () => { CC.start.setDate(CC.start.getDate() + 7); pageTimesheet(m); };
   $('#wnow').onclick = () => { CC.start = monday(new Date()); pageTimesheet(m); };
+  $('#wxf').onclick = () => exportXlsx('cham-cong-' + from + '_' + to, people.map(p => { const mine = ts.filter(t => t.username === p.username), row = { 'Nhân viên': p.name, 'Mã NV': (p.profile || {}).code || '' };
+    days.forEach((d, i) => { const ds = ymd(d); row[DOW[i] + ' ' + d.getDate() + '/' + (d.getMonth() + 1)] = mine.filter(t => t.work_date === ds).map(t => `${(shifts.find(x => x.id === t.shift_id) || {}).name || ''} ${TS_ST[t.status][0]}${t.check_in ? ' ' + tz(t.check_in) : ''}${t.check_out ? '-' + tz(t.check_out) : ''}`.trim()).join('; '); });
+    row['Đi làm'] = mine.filter(t => t.status === 'du').length; row['Đi muộn'] = mine.filter(t => t.status === 'muon').length; row['Nghỉ có phép'] = mine.filter(t => t.status === 'phep').length; row['Nghỉ không phép'] = mine.filter(t => t.status === 'vang').length; return row; }));
   if (isAdmin()) $$('.tsc').forEach(td => td.onclick = () => tsForm(td.dataset.u, td.dataset.d, ts.filter(t => t.username === td.dataset.u && t.work_date === td.dataset.d), shifts, () => pageTimesheet(m)));
 }
 function tsForm(u, d, list, shifts, after) {
@@ -178,10 +223,10 @@ export async function pagePayroll(m) {
     bind: (root, a) => { $('#bnew', root).onclick = () => newPayroll(a.reload); }
   });
 }
-function calcRow(x) {
+function calcRow(x, adv = {}) {
   const base = x.type === 'ca' ? x.rate * x.shifts : x.type === 'ngay' ? x.rate * x.days : x.type === 'gio' ? Math.round(x.rate * x.hours) : x.rate;
   const commission = x.table_commission != null && HR.useTable !== false ? x.table_commission : Math.round(x.revenue * x.commission / 100);
-  return { username: x.username, name: x.name, type: x.type, rate: x.rate, shifts: x.shifts, days: x.days, hours: x.hours, late: x.late, absent: x.absent, revenue: x.revenue, base, commission, allowance: x.allowance, bonus: 0, deduct: 0, total: base + commission + x.allowance, paid: 0 };
+  return { username: x.username, name: x.name, type: x.type, rate: x.rate, shifts: x.shifts, days: x.days, hours: x.hours, late: x.late, absent: x.absent, revenue: x.revenue, base, commission, allowance: x.allowance, bonus: 0, deduct: 0, adv: Math.max(0, Math.min(+adv[x.username] || 0, base + commission + x.allowance)), paid: 0 };
 }
 function newPayroll(after) {
   const [mf, mt] = range('month'), [lf, lt] = range('lastmonth');
@@ -192,23 +237,24 @@ function newPayroll(after) {
   $('#pok', sh).onclick = async e => {
     const k = $('#pk', sh).value, [f, t] = k === 'm' ? [mf, mt] : k === 'l' ? [lf, lt] : [$('#pf', sh).value, $('#pt', sh).value];
     busy(e.target, true);
-    try { HR.useTable = (((ok(await sb.from('bh_settings').select('value').eq('key', 'hr').maybeSingle()) || {}).value) || {}).useCommissionTable; const rows = (await rpc('bh_payroll_calc', { p_from: f, p_to: t })).map(calcRow); const r = await rpc('bh_payroll_save', { p: { name: `Bảng lương ${f.split('-').reverse().join('/')} – ${t.split('-').reverse().join('/')}`, period_from: f, period_to: t, rows, status: 'tam' } }); closeModal(); toast('Đã tạo ' + r.code); after(); }
+    let ADV = {}; try { ADV = await rpc('bh_staff_advances') || {}; } catch (er2) { /* bỏ qua */ }
+    try { HR.useTable = (((ok(await sb.from('bh_settings').select('value').eq('key', 'hr').maybeSingle()) || {}).value) || {}).useCommissionTable; const rows = (await rpc('bh_payroll_calc', { p_from: f, p_to: t })).map(x => { const r = calcRow(x, ADV); r.total = r.base + r.commission + r.allowance - r.adv; return r; }); const r = await rpc('bh_payroll_save', { p: { name: `Bảng lương ${f.split('-').reverse().join('/')} – ${t.split('-').reverse().join('/')}`, period_from: f, period_to: t, rows, status: 'tam' } }); closeModal(); toast('Đã tạo ' + r.code); after(); }
     catch (er) { $('#perr', sh).textContent = er.message; busy(e.target, false); }
   };
 }
 async function payrollDetail(r, box, after) {
   const draft = r.status === 'tam';
   box.innerHTML = `<div class="dtitle">${esc(r.code)} · ${esc(r.name)} ${badge(...PST[r.status])}</div>
-    <div class="tw"><table class="dt"><thead><tr><th>Nhân viên</th><th>Lương</th><th class="n">Công / giờ</th><th class="n">Lương chính</th><th class="n">Hoa hồng</th><th class="n">Phụ cấp</th><th class="n">Thưởng</th><th class="n">Giảm trừ</th><th class="n">Tổng lương</th><th class="n">Đã trả</th><th></th></tr></thead><tbody>
+    <div class="tw"><table class="dt"><thead><tr><th>Nhân viên</th><th>Lương</th><th class="n">Công / giờ</th><th class="n">Lương chính</th><th class="n">Hoa hồng</th><th class="n">Phụ cấp</th><th class="n">Thưởng</th><th class="n">Giảm trừ</th><th class="n">Trừ tạm ứng</th><th class="n">Tổng lương</th><th class="n">Đã trả</th><th></th></tr></thead><tbody>
     ${r.rows.map((x, i) => `<tr><td><b>${esc(x.name)}</b>${x.late ? `<div class="amber small">${x.late} lần đi muộn</div>` : ''}</td><td class="small">${SAL_TYPE[x.type]}<br>${money(x.rate)}</td><td class="n">${x.shifts} ca · ${x.days} ngày<br><span class="mute small">${qtyF(x.hours)} giờ</span></td><td class="n">${money(x.base)}</td><td class="n">${money(x.commission)}<div class="mute small">DT ${money(x.revenue)}</div></td><td class="n">${money(x.allowance)}</td>
-      <td class="n">${draft ? `<input class="sm money pb" data-i="${i}" value="${money(x.bonus || 0)}">` : money(x.bonus || 0)}</td><td class="n">${draft ? `<input class="sm money pd" data-i="${i}" value="${money(x.deduct || 0)}">` : money(x.deduct || 0)}</td>
+      <td class="n">${draft ? `<input class="sm money pb" data-i="${i}" value="${money(x.bonus || 0)}">` : money(x.bonus || 0)}</td><td class="n">${draft ? `<input class="sm money pd" data-i="${i}" value="${money(x.deduct || 0)}">` : money(x.deduct || 0)}</td><td class="n">${draft ? `<input class="sm money pa" data-i="${i}" value="${money(x.adv || 0)}">` : money(x.adv || 0)}</td>
       <td class="n"><b class="ptot">${money(x.total)}</b></td><td class="n">${money(x.paid || 0)}</td><td>${r.status === 'chot' && (x.paid || 0) < x.total ? `<button class="btn sm" data-pay="${i}">Trả lương</button>` : ''}</td></tr>`).join('')}
-    </tbody><tfoot><tr><td colspan="8">Tổng cộng</td><td class="n" id="pgt">${money(r.total)}</td><td class="n">${money(r.paid)}</td><td></td></tr></tfoot></table></div>
+    </tbody><tfoot><tr><td colspan="9">Tổng cộng</td><td class="n" id="pgt">${money(r.total)}</td><td class="n">${money(r.paid)}</td><td></td></tr></tfoot></table></div>
     ${draft ? '<div class="dact"><button class="btn danger ghost" id="phuy">Hủy bảng lương</button><button class="btn" id="psave">Lưu tạm</button><button class="btn pri" id="pchot">Chốt lương</button></div>' : ''}`;
   moneyInputs(box);
   const rows = r.rows.map(x => ({ ...x }));
-  const recalc = () => { rows.forEach((x, i) => { x.bonus = parseMoney($(`.pb[data-i="${i}"]`, box).value); x.deduct = parseMoney($(`.pd[data-i="${i}"]`, box).value); x.total = x.base + x.commission + x.allowance + x.bonus - x.deduct; $$('.ptot', box)[i].textContent = money(x.total); }); $('#pgt', box).textContent = money(rows.reduce((s, x) => s + x.total, 0)); };
-  $$('.pb,.pd', box).forEach(i => i.addEventListener('input', recalc));
+  const recalc = () => { rows.forEach((x, i) => { x.bonus = parseMoney($(`.pb[data-i="${i}"]`, box).value); x.deduct = parseMoney($(`.pd[data-i="${i}"]`, box).value); x.adv = parseMoney($(`.pa[data-i="${i}"]`, box).value); x.total = x.base + x.commission + x.allowance + x.bonus - x.deduct - x.adv; $$('.ptot', box)[i].textContent = money(x.total); }); $('#pgt', box).textContent = money(rows.reduce((s, x) => s + x.total, 0)); };
+  $$('.pb,.pd,.pa', box).forEach(i => i.addEventListener('input', recalc));
   const save = async status => { try { await rpc('bh_payroll_save', { p: { id: r.id, rows, status } }); toast(status === 'chot' ? 'Đã chốt lương' : status === 'huy' ? 'Đã hủy' : 'Đã lưu'); after(); } catch (e) { fail(e); } };
   if (draft) {
     $('#psave', box).onclick = () => save('tam');

@@ -167,6 +167,8 @@ export async function pageProducts(m, qs) {
     star: { get: p => p.star, toggle: async p => { ok(await sb.from('bh_products').update({ star: !p.star }).eq('id', p.id)); p.star = !p.star; } },
     bulk: edit ? [
       { t: 'In tem mã', fn: rows => printLabels(rows) },
+      { t: 'Chuyển nhóm hàng', fn: rows => bulkSet(rows, 'cat', after) },
+      { t: 'Cập nhật vị trí', fn: rows => bulkSet(rows, 'loc', after) },
       { t: 'Ngừng kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: false }).in('id', rows.map(r => r.id))); toast('Đã ngừng kinh doanh ' + rows.length + ' hàng'); after(); } },
       { t: 'Cho phép kinh doanh', fn: async rows => { ok(await sb.from('bh_products').update({ active: true }).in('id', rows.map(r => r.id))); toast('Đã cập nhật'); after(); } },
       ...(isAdmin() ? [{ t: 'Xóa', danger: 1, fn: async rows => { if (!await confirmBox(`Xóa <b>${rows.length}</b> hàng hóa đã chọn?`, 'Xóa')) return; ok(await sb.from('bh_products').delete().in('id', rows.map(r => r.id))); toast('Đã xóa'); after(); } }] : [])
@@ -188,6 +190,19 @@ export async function pageProducts(m, qs) {
     }
   });
 }
+// Cập nhật hàng loạt: nhóm hàng hoặc vị trí
+function bulkSet(rows, what, after) {
+  const cat = what === 'cat', locs = [...new Set(S.products.map(p => p.location).filter(Boolean))].sort();
+  const sh = openModal(`${modalHead(cat ? 'Chuyển nhóm hàng' : 'Cập nhật vị trí', rows.length + ' hàng hóa đã chọn')}
+    ${cat ? `<label class="f"><span>Nhóm hàng mới</span><select id="bsv"><option value="">— Không thuộc nhóm nào —</option>${S.cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>`
+      : `<label class="f"><span>Vị trí mới</span><input id="bsv" list="bsl" placeholder="Vd: Kệ A1, Tủ lạnh 2"><datalist id="bsl">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></label>`}
+    <p class="err" id="bserr"></p><div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="bsok">Cập nhật</button></div>`);
+  $('#bsok', sh).onclick = async e => {
+    busy(e.target, true); const v = $('#bsv', sh).value;
+    try { const n = await rpc('bh_products_bulk', { p: { ids: rows.map(r => r.id), ...(cat ? { category_id: v ? +v : null } : { location: v.trim() }) } }); closeModal(); toast(`Đã cập nhật ${n} hàng hóa`); after(); }
+    catch (er) { $('#bserr', sh).textContent = er.message; busy(e.target, false); }
+  };
+}
 async function productDetail(p, box, after) {
   const gv = can('gia_von'), edit = can('hang');
   const [units, combo] = await Promise.all([sb.from('bh_product_units').select('*').eq('product_id', p.id).then(ok), p.kind === 'combo' ? sb.from('bh_combo_items').select('*').eq('combo_id', p.id).then(ok) : []]);
@@ -204,8 +219,18 @@ async function productDetail(p, box, after) {
       ...(p.kind === 'hang' && S.multi ? [['bstock', 'Tồn kho chi nhánh', async el => { const { branchStockHtml } = await import('./branch.js'); el.innerHTML = await branchStockHtml(p); }]] : []),
       ...(p.kind === 'hang' ? [['moves', 'Thẻ kho', async el => {
         let qm = sb.from('bh_moves').select('*').eq('product_id', p.id); if (S.multi) qm = qm.eq('branch_id', S.branch);
-        const mv = ok(await qm.order('created_at', { ascending: false }).limit(300));
-        el.innerHTML = table(mv, [{ t: 'Chứng từ', r: x => `<b>${esc(x.ref)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại giao dịch', r: x => esc(MOVE_KIND[x.kind] || x.kind) }, { t: 'Số lượng', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Tồn cuối', n: 1, r: x => qtyF(x.after) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }], { empty: 'Chưa có giao dịch kho' }).html;
+        const mv = ok(await qm.order('created_at', { ascending: false }).limit(1000));
+        const kinds = [...new Set(mv.map(x => x.kind))];
+        let fk = '', fq = '';
+        const draw = () => {
+          const l = mv.filter(x => (!fk || x.kind === fk) && (!fq || (x.ref || '').toLowerCase().includes(fq.toLowerCase())));
+          $('#tkb', el).innerHTML = table(l, [{ t: 'Chứng từ', r: x => `<b>${esc(x.ref)}</b>` }, { t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Loại giao dịch', r: x => esc(MOVE_KIND[x.kind] || x.kind) }, { t: 'Số lượng', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Tồn cuối', n: 1, r: x => qtyF(x.after) }, { t: 'Người tạo', r: x => esc(nameOf(x.staff)) }, { t: 'Ghi chú', r: x => esc(x.note || '') }], { empty: 'Chưa có giao dịch kho', limit: 1000 }).html;
+          return l;
+        };
+        el.innerHTML = `<div class="row" style="gap:6px;margin-bottom:6px"><div class="srch grow">${icon('search')}<input id="tkq" placeholder="Tìm theo mã chứng từ"></div><select id="tkk" class="sm"><option value="">Tất cả loại giao dịch</option>${kinds.map(k => `<option value="${k}">${esc(MOVE_KIND[k] || k)}</option>`).join('')}</select><button class="btn ol" id="tkx">${icon('download')} Xuất file</button></div><div id="tkb"></div>`;
+        $('#tkq', el).oninput = e => { fq = e.target.value.trim(); draw(); }; $('#tkk', el).onchange = e => { fk = e.target.value; draw(); };
+        $('#tkx', el).onclick = () => exportXlsx('the-kho-' + p.code, draw().map(x => ({ 'Chứng từ': x.ref, 'Thời gian': dt(x.created_at), 'Loại giao dịch': MOVE_KIND[x.kind] || x.kind, 'Số lượng': +x.change, 'Tồn cuối': +x.after, 'Người tạo': nameOf(x.staff), 'Ghi chú': x.note || '' })));
+        draw();
       }]] : []),
       ['price', 'Bảng giá', async el => {
         const pb = ok(await sb.from('bh_pricebooks').select('*').order('name')), items = ok(await sb.from('bh_pricebook_items').select('*').eq('product_id', p.id));
