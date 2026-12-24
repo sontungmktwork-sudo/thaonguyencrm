@@ -719,3 +719,4 @@ textarea.ivnote{width:100%;resize:vertical;font:inherit}
 .chkcol{display:flex;flex-direction:column;gap:8px;justify-content:center}
 .chkcol .chk{display:flex;gap:8px;align-items:center;justify-content:flex-start;text-align:left}
 .chkcol .chk[hidden]{display:none}
+.pills.wrap{flex-wrap:wrap}

@@ -1,9 +1,9 @@
 // Báo cáo (bộ lọc bên trái kiểu KiotViet) + Thiết lập cửa hàng, tài khoản
-import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName } from './core.js';
+import { S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, ROLES, METHODS, nameOf, toast, fail, table, range, shortD, barChart, hbars, exportXlsx, busy, badge, icon, loadShop, emailOf, dt, DST, norm, printHtml, receiptHtml, imgUrl, uploadImage, branchName, loadCats, catName } from './core.js';
 
-const RV = { kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
+const RV = { sub: {}, kind: 'cuoingay', rk: 'today', from: range('today')[0], to: range('today')[1], view: 'table', staff: '', method: '', cust: '' };
 const KINDS = [['cuoingay', 'Cuối ngày'], ['banhang', 'Bán hàng'], ['dathang', 'Đặt hàng'], ['hanghoa', 'Hàng hóa'], ['khachhang', 'Khách hàng'], ['nhacungcap', 'Nhà cung cấp'], ['nhanvien', 'Nhân viên'], ['kenhban', 'Kênh bán hàng'], ['taichinh', 'Tài chính'], ['loinhuan', 'Lợi nhuận'], ['tonkho', 'Tồn kho'], ['xnt', 'Xuất nhập tồn']];
-let XNT = {};
+let XNT = {}, DRP = {};
 const MK = { khoi_tao: 'Tồn ban đầu', ban: 'Bán hàng', huy_ban: 'Hủy hóa đơn', sua_ban: 'Sửa hóa đơn', tra: 'Khách trả hàng', nhap: 'Nhập hàng', huy_nhap: 'Hủy phiếu nhập', kiem: 'Kiểm kho', tra_ncc: 'Trả hàng nhập', huy_tra_ncc: 'Hủy trả hàng nhập', xuat_huy: 'Xuất hủy', huy_xuat_huy: 'Hủy xuất hủy', xuat_noibo: 'Xuất dùng nội bộ', chuyen_di: 'Chuyển hàng đi', chuyen_den: 'Nhận hàng chuyển đến', huy_chuyen: 'Hủy chuyển hàng' };
 const TIMES = [['today', 'Hôm nay'], ['yesterday', 'Hôm qua'], ['week', 'Tuần này'], ['lastweek', 'Tuần trước'], ['7d', '7 ngày qua'], ['month', 'Tháng này'], ['lastmonth', 'Tháng trước'], ['30d', '30 ngày qua'], ['quarter', 'Quý này'], ['lastquarter', 'Quý trước'], ['year', 'Năm nay'], ['lastyear', 'Năm trước'], ['custom', 'Tùy chỉnh']];
 const sumBy = (l, f) => l.reduce((s, r) => s + (+f(r) || 0), 0);
@@ -12,9 +12,11 @@ export async function pageReport(m, qs) {
   if (!can('baocao')) { m.innerHTML = `<div class="page"><div class="card center-t"><h2>Bạn chưa có quyền xem báo cáo</h2></div></div>`; return; }
   if (qs && qs.get('t')) RV.kind = qs.get('t');
   const kinds = KINDS.filter(k => k[0] !== 'loinhuan' || can('gia_von'));
+  try { await loadCats(); } catch (e) { /* bỏ qua */ }
   m.innerHTML = `<div class="lp"><aside class="lside"><div class="lsh"><h1 id="rh">Báo cáo</h1><button class="x lfclose">×</button></div><div class="fcard">
       <div class="fsec"><div class="fh"><h3>Kiểu hiển thị</h3></div><div class="pills" id="rview"><button class="pill${RV.view === 'table' ? ' on' : ''}" data-v="table">Báo cáo</button><button class="pill${RV.view === 'chart' ? ' on' : ''}" data-v="chart">Biểu đồ</button></div></div>
-      <div class="fsec"><div class="fh"><h3>Mối quan tâm</h3></div><select id="rkind">${kinds.map(([k, l]) => `<option value="${k}"${RV.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fsec"><div class="fh"><h3>Loại báo cáo</h3></div><select id="rkind">${kinds.map(([k, l]) => `<option value="${k}"${RV.kind === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="fsec" id="rsubsec" hidden><div class="fh"><h3>Mối quan tâm</h3></div><div class="pills wrap" id="rsub"></div></div>
       ${S.multi ? `<div class="fsec"><div class="fh"><h3>Chi nhánh</h3></div><select id="rbr"><option value="">Tất cả chi nhánh</option>${S.branches.map(b => `<option value="${b.id}"${S.rb === b.id ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
       <div class="fsec"><div class="fh"><h3>Thời gian</h3></div><select id="rtime">${TIMES.map(([k, l]) => `<option value="${k}"${RV.rk === k ? ' selected' : ''}>${l}</option>`).join('')}</select><div class="fcus"${RV.rk === 'custom' ? '' : ' hidden'}><input type="date" class="ffrom" value="${RV.from}"><input type="date" class="fto" value="${RV.to}"></div></div>
       <div class="fsec"><div class="fh"><h3>Khách hàng</h3></div><input id="rcust" placeholder="Theo tên khách hàng" value="${esc(RV.cust)}"></div>
@@ -38,6 +40,7 @@ export async function pageReport(m, qs) {
   async function load() {
     $('#rbody').innerHTML = '<div class="center"><div class="spin"></div></div>';
     try {
+      DRP = {};
       [R, R2, TXS, CASH] = await Promise.all([rpc('bh_report', { p_from: RV.from, p_to: RV.to }), rpc('bh_report2', { p_from: RV.from, p_to: RV.to }), rpc('bh_report_tx', { p_from: RV.from, p_to: RV.to }),
         can('quy') ? (S.multi && S.rb ? sb.from('bh_cash').select('*').eq('branch_id', S.rb) : sb.from('bh_cash').select('*')).eq('status', 'done').gte('created_at', new Date(RV.from + 'T00:00:00').toISOString()).lt('created_at', new Date(new Date(RV.to + 'T00:00:00').getTime() + 864e5).toISOString()).order('created_at').limit(5000).then(ok) : []]);
       draw();
@@ -52,7 +55,42 @@ export async function pageReport(m, qs) {
     const chart = RV.view === 'chart';
     let html = '', after = null; X = [];
     const card = (t, body) => `<div class="card"><h2 class="cap">${t}</h2>${body}</div>`;
-    if (RV.kind === 'cuoingay') {
+    // "Mối quan tâm" giống KiotViet: mỗi loại báo cáo có nhiều góc nhìn
+    const SUBS = { khachhang: [['ban', 'Bán hàng'], ['congno', 'Công nợ']], nhacungcap: [['nhap', 'Nhập hàng'], ['congno', 'Công nợ']], nhanvien: [['ban', 'Bán hàng'], ...(gv ? [['loinhuan', 'Lợi nhuận']] : [])], hanghoa: [['ban', 'Bán hàng'], ['nhom', 'Theo nhóm hàng']] };
+    const subs = SUBS[RV.kind], sub = subs ? (subs.some(x => x[0] === RV.sub[RV.kind]) ? RV.sub[RV.kind] : subs[0][0]) : null;
+    const ss = $('#rsubsec'); ss.hidden = !subs;
+    if (subs) { $('#rsub').innerHTML = subs.map(([k, l]) => `<button class="pill${sub === k ? ' on' : ''}" data-s="${k}">${l}</button>`).join(''); $$('#rsub .pill').forEach(b => b.onclick = () => { RV.sub[RV.kind] = b.dataset.s; draw(); }); }
+    if (subs && sub !== subs[0][0]) { const t = 'Báo cáo ' + kl.toLowerCase() + ' – ' + subs.find(x => x[0] === sub)[1].toLowerCase(); $('#rtitle').textContent = t; }
+    const fc = r => !RV.cust || norm((r.name || r.who || '') + ' ' + (r.code || '') + ' ' + (r.phone || '')).includes(norm(RV.cust));
+    if (sub === 'congno') {
+      const type = RV.kind === 'khachhang' ? 'kh' : 'ncc', key = type + '|' + RV.from + '|' + RV.to;
+      if (DRP.key !== key) {
+        html = '<div class="center"><div class="spin"></div></div>';
+        after = () => rpc('bh_debt_report', { p_type: type, p_from: RV.from, p_to: RV.to }).then(r => { DRP = { key, rows: r || [] }; draw(); }).catch(e => { $('#rbody').innerHTML = `<p class="err">${esc(e.message)}</p>`; });
+      } else {
+        const rows = DRP.rows.filter(fc), isK = type === 'kh', T = f => sumBy(rows, f);
+        html = `<div class="kpis"><div class="kpi"><span>Nợ đầu kỳ</span><b>${money(T(r => r.open))}</b></div><div class="kpi"><span>${isK ? 'Ghi nợ (bán chưa thu)' : 'Ghi nợ (nhập chưa trả)'}</span><b class="red">${money(T(r => r.inc))}</b></div><div class="kpi"><span>${isK ? 'Ghi có (đã thu, trả hàng)' : 'Ghi có (đã trả, trả hàng)'}</span><b class="green">${money(T(r => r.dec))}</b></div><div class="kpi main"><span>Nợ cuối kỳ</span><b>${money(T(r => r.close))}</b></div></div>`
+          + `<div class="card flush">${table(rows, [{ t: isK ? 'Mã khách hàng' : 'Mã NCC', r: r => esc(r.code) }, { t: isK ? 'Tên khách hàng' : 'Tên nhà cung cấp', r: r => esc(r.name) }, { t: 'Điện thoại', r: r => esc(r.phone || '') }, { t: 'Nợ đầu kỳ', n: 1, r: r => money(r.open) }, { t: 'Ghi nợ', n: 1, r: r => r.inc ? `<span class="red">${money(r.inc)}</span>` : '' }, { t: 'Ghi có', n: 1, r: r => r.dec ? `<span class="green">${money(r.dec)}</span>` : '' }, { t: 'Nợ cuối kỳ', n: 1, r: r => `<b>${money(r.close)}</b>` }],
+            { empty: 'Không có công nợ trong kỳ', limit: 3000, foot: [`${rows.length} ${isK ? 'khách hàng' : 'nhà cung cấp'}`, '', '', money(T(r => r.open)), money(T(r => r.inc)), money(T(r => r.dec)), money(T(r => r.close))] }).html}</div>
+            <p class="mute small">Ghi nợ: chứng từ làm tăng nợ trong kỳ. Ghi có: chứng từ làm giảm nợ (thanh toán, trả hàng, điều chỉnh giảm).</p>`;
+        X = rows.map(r => ({ 'Mã': r.code, 'Tên': r.name, 'Điện thoại': r.phone || '', 'Nợ đầu kỳ': r.open, 'Ghi nợ': r.inc, 'Ghi có': r.dec, 'Nợ cuối kỳ': r.close }));
+      }
+    } else if (RV.kind === 'nhanvien' && sub === 'loinhuan') {
+      const by = {}; TXS.filter(t => (!RV.staff || t.staff === RV.staff) && (!RV.method || t.method === RV.method)).forEach(t => { const k = t.staff || ''; const o = by[k] || (by[k] = { staff: k, cnt: 0, ret: 0, rev: 0, cost: 0 }); if (t.k === 'ban') o.cnt++; else o.ret++; o.rev += +t.rev || 0; o.cost += +t.cost || 0; });
+      const rows = Object.values(by).sort((a, b) => (b.rev - b.cost) - (a.rev - a.cost)), T = f => sumBy(rows, f);
+      html = chart ? hbars(rows.map(x => ({ l: nameOf(x.staff) || '—', v: x.rev - x.cost, sub: 'Doanh thu ' + money(x.rev) })))
+        : `<div class="card flush">${table(rows, [{ t: 'Nhân viên', r: x => esc(nameOf(x.staff) || '—') }, { t: 'Số hóa đơn', n: 1, r: x => x.cnt }, { t: 'Số phiếu trả', n: 1, r: x => x.ret || '' }, { t: 'Doanh thu thuần', n: 1, r: x => money(x.rev) }, { t: 'Giá vốn', n: 1, r: x => money(x.cost) }, { t: 'Lợi nhuận gộp', n: 1, r: x => `<b class="${x.rev - x.cost < 0 ? 'red' : 'green'}">${money(x.rev - x.cost)}</b>` }, { t: 'Tỷ suất', n: 1, r: x => x.rev ? Math.round((x.rev - x.cost) / x.rev * 100) + '%' : '' }],
+          { empty: 'Báo cáo không có dữ liệu', foot: ['Tổng', T(x => x.cnt), T(x => x.ret) || '', money(T(x => x.rev)), money(T(x => x.cost)), money(T(x => x.rev - x.cost)), ''] }).html}</div>`;
+      X = rows.map(x => ({ 'Nhân viên': nameOf(x.staff), 'Số hóa đơn': x.cnt, 'Số phiếu trả': x.ret, 'Doanh thu thuần': x.rev, 'Giá vốn': x.cost, 'Lợi nhuận gộp': x.rev - x.cost }));
+    } else if (RV.kind === 'hanghoa' && sub === 'nhom') {
+      const pc = {}; S.products.forEach(p => { pc[p.code] = p.category_id; });
+      const by = {}; R.byProduct.filter(fc).forEach(x => { const c = pc[x.code] || 0; const o = by[c] || (by[c] = { c, n: 0, qty: 0, rev: 0, cost: 0 }); o.n++; o.qty += +x.qty || 0; o.rev += +x.rev || 0; o.cost += +x.cost || 0; });
+      const rows = Object.values(by).sort((a, b) => b.rev - a.rev), T = f => sumBy(rows, f), cn = x => x.c ? catName(x.c) || 'Nhóm đã xóa' : 'Chưa phân nhóm';
+      html = chart ? hbars(rows.map(x => ({ l: cn(x), v: x.rev, sub: x.n + ' mặt hàng' })))
+        : `<div class="card flush">${table(rows, [{ t: 'Nhóm hàng', r: x => esc(cn(x)) }, { t: 'Số mặt hàng bán', n: 1, r: x => x.n }, { t: 'SL bán', n: 1, r: x => qtyF(x.qty) }, { t: 'Doanh thu', n: 1, r: x => `<b>${money(x.rev)}</b>` }, { t: 'Tỷ trọng', n: 1, r: x => T(y => y.rev) ? Math.round(x.rev / T(y => y.rev) * 100) + '%' : '' }, ...(gv ? [{ t: 'Giá vốn', n: 1, r: x => money(x.cost) }, { t: 'Lợi nhuận', n: 1, r: x => money(x.rev - x.cost) }] : [])],
+          { empty: 'Chưa bán hàng', foot: ['Tổng', T(x => x.n), qtyF(T(x => x.qty)), money(T(x => x.rev)), '100%', ...(gv ? [money(T(x => x.cost)), money(T(x => x.rev - x.cost))] : [])] }).html}</div>`;
+      X = rows.map(x => ({ 'Nhóm hàng': cn(x), 'Số mặt hàng bán': x.n, 'SL bán': x.qty, 'Doanh thu': x.rev, ...(gv ? { 'Giá vốn': x.cost, 'Lợi nhuận': x.rev - x.cost } : {}) }));
+    } else if (RV.kind === 'cuoingay') {
       const tx = TXS.filter(t => (!RV.staff || t.staff === RV.staff) && (!RV.method || t.method === RV.method) && (!RV.cust || norm(t.who).includes(norm(RV.cust))));
       const byM = Object.keys(METHODS).map(k => ({ k, thu: sumBy(CASH.filter(c => c.method === k && c.kind === 'thu'), c => c.amount), chi: sumBy(CASH.filter(c => c.method === k && c.kind === 'chi'), c => c.amount) })).filter(x => x.thu || x.chi);
       html = (chart ? `<div id="rchart"></div>` : table(tx, [{ t: 'Mã giao dịch', r: t => `<b>${esc(t.code)}</b>` }, { t: 'Thời gian', r: t => dt(t.t) }, { t: 'Khách hàng', r: t => esc(t.who) }, { t: 'SL', n: 1, r: t => qtyF(t.qty) }, { t: 'Doanh thu', n: 1, r: t => money(t.rev) }, { t: 'Thu khác', n: 1, r: t => money(t.other) }, { t: 'Phí trả hàng', n: 1, r: () => '0' }, { t: 'Thực thu', n: 1, r: t => `<b>${money(t.paid)}</b>` }],

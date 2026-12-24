@@ -1,7 +1,7 @@
 // Lưu sẵn ứng dụng để mở được khi mất mạng.
 // File của ứng dụng: lấy bản mới qua mạng trước, mất mạng thì dùng bản đã lưu.
 // Thư viện trên CDN (có số phiên bản cố định): dùng bản đã lưu trước.
-const CACHE = 'tnbh-app-v23';
+const CACHE = 'tnbh-app-v24';
 const APP = ['./', 'index.html', 'style.css', 'manifest.json', 'logo-mark.png', 'favicon.png', 'icon-192.png', 'khach.html',
   'js/main.js', 'js/core.js', 'js/pos.js', 'js/goods.js', 'js/trans.js', 'js/partners.js', 'js/promo.js', 'js/report.js', 'js/dash.js', 'js/staff.js', 'js/online.js',
   'js/buy.js', 'js/branch.js', 'js/extra.js', 'js/more3.js', 'js/print.js', 'js/warranty.js', 'js/debt.js', 'js/batch5.js', 'js/care.js', 'js/backupdir.js', 'js/docx.js'];

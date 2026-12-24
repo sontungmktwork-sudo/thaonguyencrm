@@ -98,12 +98,15 @@ async function partnerDetail(type, r, box, after, pbs, start) {
         let bal = d.open; const L = (d.rows || []).map(x => { bal += +x.delta; return { ...x, bal }; }).reverse();
         if (d.open) L.push({ t: null, code: '', kind: isK ? 'Nợ cũ chuyển sang (số dư ban đầu)' : 'Nợ cũ chuyển sang (số dư ban đầu)', delta: d.open, bal: d.open, open: true });
         const kindOf = x => x.open ? `<i>${esc(x.kind)}</i>` : esc(x.kind);
-        el.innerHTML = `<div class="debtsum"><div><span>${isK ? 'Nợ cần thu hiện tại' : 'Nợ cần trả hiện tại'}</span><b class="${d.now > 0 ? 'red' : ''}">${money(d.now)}</b></div>${d.open ? `<div><span>Nợ cũ chuyển sang</span><b>${money(d.open)}</b></div>` : ''}<div><span>Số chứng từ</span><b>${(d.rows || []).length}</b></div></div>`
+        const canAdj = can('congno') || isAdmin();
+        el.innerHTML = `<div class="row dtool" style="justify-content:flex-end;gap:6px;margin-bottom:6px">${canAdj ? '<button class="btn sm ol" id="dadj">Điều chỉnh công nợ</button>' : ''}<button class="btn sm ol" id="dxf">${icon('download')} Xuất file công nợ</button></div><div class="debtsum"><div><span>${isK ? 'Nợ cần thu hiện tại' : 'Nợ cần trả hiện tại'}</span><b class="${d.now > 0 ? 'red' : ''}">${money(d.now)}</b></div>${d.open ? `<div><span>Nợ cũ chuyển sang</span><b>${money(d.open)}</b></div>` : ''}<div><span>Số chứng từ</span><b>${(d.rows || []).length}</b></div></div>`
           + table(L, [{ t: 'Mã phiếu', r: x => x.code ? `<b class="lnk">${esc(x.code)}</b>` : '' }, { t: 'Thời gian', r: x => x.t ? dt(x.t) : '' }, { t: 'Loại', r: kindOf },
             { t: 'Giá trị', n: 1, r: x => `<span class="${x.delta > 0 ? 'red' : 'green'}">${x.delta > 0 ? '+' : ''}${money(x.delta)}</span>` },
             { t: isK ? 'Dư nợ khách hàng' : 'Dư nợ cần trả', n: 1, r: x => `<b>${money(x.bal)}</b>` }], { empty: 'Chưa có công nợ' }).html
           + `<p class="mute small">Giá trị dương: làm tăng nợ (${isK ? 'bán chưa thu đủ' : 'nhập chưa trả đủ'}); âm: làm giảm nợ (${isK ? 'thu nợ, khách trả hàng' : 'trả nợ, trả hàng nhập'}).</p>`;
-        $$('b.lnk', el).forEach(b => b.onclick = async () => { const code = b.textContent; if (/^HD/.test(code)) { const x = ok(await sb.from('bh_invoices').select('id').eq('code', code).maybeSingle()); if (x) invoiceDetail(x.id, null, after); else toast('Không mở được chứng từ (có thể bạn chỉ được xem trong hôm nay)', true); } });
+        $('#dxf', el).onclick = () => exportXlsx('cong-no-' + r.code, L.map(x => ({ 'Mã phiếu': x.code || '', 'Thời gian': x.t ? dt(x.t) : '', 'Loại': x.kind, 'Giá trị': x.delta, [isK ? 'Dư nợ khách hàng' : 'Dư nợ cần trả']: x.bal })));
+        const ad = $('#dadj', el); if (ad) ad.onclick = () => debtAdjust(type, r, d.now, async () => { await (isK ? loadCustomers() : loadSuppliers()); const n = (isK ? S.customers : S.suppliers).find(x => x.id === r.id); if (n) Object.assign(r, n); after && after(); partnerDetail(type, r, box, after, pbs, 'debt'); });
+        $$('b.lnk', el).forEach(b => b.onclick = async () => { const code = b.textContent; if (/^PN/.test(code)) { const x = ok(await sb.from('bh_purchases').select('*').eq('code', code).maybeSingle()); if (x) purchaseDetail(x, null, after); return; } if (/^HD/.test(code)) { const x = ok(await sb.from('bh_invoices').select('id').eq('code', code).maybeSingle()); if (x) invoiceDetail(x.id, null, after); else toast('Không mở được chứng từ (có thể bạn chỉ được xem trong hôm nay)', true); } });
       }]] : [])
     ],
     actions: `${isK && r.phone ? `<a class="btn ol" href="https://zalo.me/${esc(String(r.phone).replace(/\D/g, ''))}" target="_blank" rel="noopener">Nhắn Zalo</a>` : ''}${isAdmin() ? '<button class="btn danger ghost" data-a="del">Xóa</button>' : ''}${can('quy') && r.debt > 0 ? `<button class="btn" data-a="pay">${isK ? 'Thanh toán (thu nợ)' : 'Thanh toán (trả nợ)'}</button>` : ''}${canEdit ? '<button class="btn pri" data-a="edit">Cập nhật</button>' : ''}`,
@@ -353,4 +356,25 @@ async function careEditor(m, c) {
   $$('#cg,#cb,#ci,#cd,#cm').forEach(i => i && i.addEventListener('input', rd));
   $('#csv').onclick = async () => { try { const row = { name: $('#cn').value.trim() || 'Đợt gửi tin', message: $('#cm').value, filter: f, sent: [...sent] }; if (c.id) ok(await sb.from('bh_campaigns').update(row).eq('id', c.id)); else c.id = ok(await sb.from('bh_campaigns').insert({ ...row, staff: S.me.username }).select().single()).id; toast('Đã lưu đợt gửi'); } catch (e) { fail(e); } };
   draw();
+}
+
+// Điều chỉnh công nợ (như KiotViet): nhập số nợ sau điều chỉnh, có ghi chú, lưu thành phiếu DCCN trong sổ nợ
+function debtAdjust(type, r, cur, done) {
+  const isK = type === 'kh';
+  const sh = openModal(`${modalHead('Điều chỉnh công nợ', esc(r.name) + ' · ' + esc(r.code))}
+    <div class="sumrow"><span>${isK ? 'Nợ cần thu hiện tại' : 'Nợ cần trả hiện tại'}</span><b>${money(cur)}</b></div>
+    <label class="f"><span>Số nợ sau điều chỉnh</span><input class="money" id="dan" value="${money(cur)}" inputmode="numeric"></label>
+    <div class="sumrow"><span>Chênh lệch</span><b id="dad">0</b></div>
+    <label class="f"><span>Ghi chú</span><input id="dano" placeholder="Vd: đối chiếu công nợ cuối tháng"></label><p class="err" id="daerr"></p>
+    <div class="mfoot"><button class="btn" data-close>Bỏ qua</button><button class="btn pri" id="daok">Cập nhật</button></div>`);
+  const inp = $('#dan', sh);
+  const neg = () => /^\s*-/.test(inp.value);
+  const val = () => (neg() ? -1 : 1) * parseMoney(inp.value);
+  const show = () => { const d = val() - cur; $('#dad', sh).innerHTML = `<span class="${d > 0 ? 'red' : d < 0 ? 'green' : ''}">${d > 0 ? '+' : ''}${money(d)}</span>`; };
+  inp.oninput = show; inp.onfocus = () => setTimeout(() => inp.select(), 0); show();
+  $('#daok', sh).onclick = async e => {
+    busy(e.target, true);
+    try { const x = await rpc('bh_debt_adjust', { p: { type, id: r.id, new_debt: val(), note: $('#dano', sh).value.trim() } }); closeModal(); toast('Đã điều chỉnh công nợ ' + x.code); done(); }
+    catch (er) { $('#daerr', sh).textContent = er.message; busy(e.target, false); }
+  };
 }

@@ -123,7 +123,7 @@ export function showThanks(total) { thanksAt = Date.now(); post({ type: 'thanks'
 // ======================= SAO LƯU DỮ LIỆU =======================
 const BK = [['Hàng hóa', 'bh_products'], ['Nhóm hàng', 'bh_categories'], ['Khách hàng', 'bh_customers'], ['Nhà cung cấp', 'bh_suppliers'], ['Hóa đơn', 'bh_invoices'], ['Chi tiết hóa đơn', 'bh_invoice_items'],
   ['Trả hàng', 'bh_returns'], ['Đặt hàng', 'bh_orders'], ['Nhập hàng', 'bh_purchases'], ['Chi tiết nhập hàng', 'bh_purchase_items'], ['Trả hàng nhập', 'bh_purchase_returns'], ['Sổ quỹ', 'bh_cash'],
-  ['Kiểm kho', 'bh_checks'], ['Xuất hủy', 'bh_writeoffs'], ['Thẻ kho', 'bh_moves'], ['Chi nhánh', 'bh_branches'], ['Tồn theo chi nhánh', 'bh_branch_stock'], ['Chuyển hàng', 'bh_transfers'],
+  ['Kiểm kho', 'bh_checks'], ['Phiếu tạm', 'bh_drafts'], ['Điều chỉnh công nợ', 'bh_debt_adjusts'], ['Xuất hủy', 'bh_writeoffs'], ['Thẻ kho', 'bh_moves'], ['Chi nhánh', 'bh_branches'], ['Tồn theo chi nhánh', 'bh_branch_stock'], ['Chuyển hàng', 'bh_transfers'],
   ['Lô hạn dùng', 'bh_lots'], ['Serial IMEI', 'bh_serials'], ['Bảo hành', 'bh_warranty_claims'], ['Đặt hàng nhập', 'bh_purchase_orders'], ['Mua dịch vụ', 'bh_services'], ['Khuyến mại', 'bh_promotions'], ['Voucher', 'bh_vouchers']];
 export async function backupBox(el) {
   let last = null; try { last = localStorage.getItem('tnbh-backup-at'); } catch (e) { /* bỏ qua */ }
