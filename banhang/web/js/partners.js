@@ -1,7 +1,7 @@
 // Đối tác: Khách hàng, Nhà cung cấp, Đối tác giao hàng
 import { modalBox, moneyInputs, norm, S, sb, ok, rpc, $, $$, esc, money, qtyF, can, isAdmin, METHODS, toast, fail, openModal, closeModal, modalHead, confirmBox, table, loadCustomers, loadSuppliers, dt, dOnly, exportXlsx, readXlsx, parseMoney, busy, badge, stBadge, icon, listPage, detailTabs, kvGrid, DST, inTime, inRange, match, emptyState , tierOf } from './core.js';
 import { noPerm } from './goods.js';
-import { invoiceDetail, purchaseDetail } from './trans.js';
+import { invoiceDetail, purchaseDetail, openReturn } from './trans.js';
 
 const uniqGroups = rows => [...new Set(rows.map(r => r.grp).filter(Boolean))].sort();
 const KHs = {}, NCCs = {}, DTs = {};
@@ -86,11 +86,6 @@ async function partnerDetail(type, r, box, after, pbs, start) {
           { empty: 'Chưa có giao dịch', onRow: x => { if (x.k === 'Bán hàng') invoiceDetail(x.id, null, after); else if (x.k === 'Nhập hàng') purchaseDetail(x, null, after); } });
         el.innerHTML = tb.html; tb.bind(el);
       }],
-      ...(isK ? [['pts', 'Lịch sử tích điểm', async el => {
-        const mv = ok(await sb.from('bh_point_moves').select('*').eq('customer_id', r.id).order('created_at', { ascending: false }).limit(200));
-        el.innerHTML = `<p>Điểm hiện tại: <b>${qtyF(r.points || 0)}</b> ${isAdmin() ? '<button class="btn sm ol" id="padj">Điều chỉnh điểm</button>' : ''}</p>` + table(mv, [{ t: 'Thời gian', r: x => dt(x.created_at) }, { t: 'Chứng từ', k: 'ref' }, { t: 'Nội dung', k: 'note' }, { t: 'Điểm', n: 1, r: x => `<span class="${x.change < 0 ? 'red' : 'green'}">${x.change > 0 ? '+' : ''}${qtyF(x.change)}</span>` }, { t: 'Sau giao dịch', n: 1, r: x => qtyF(x.after) }], { empty: 'Chưa có lịch sử điểm' }).html;
-        const a = $('#padj', el); if (a) a.onclick = () => import('./promo.js').then(x => x.adjustPoints(r, after));
-      }]] : []),
       ...(can('congno') || can(isK ? 'khach' : 'nhap') ? [['debt', isK ? 'Nợ cần thu từ khách' : 'Nợ cần trả NCC', async el => {
         // Sổ nợ như KiotViet: mỗi chứng từ làm tăng/giảm nợ, cột Dư nợ cộng dồn; dòng cuối là nợ cũ chuyển sang (số dư ban đầu, nhập từ KiotViet…)
         const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -103,10 +98,10 @@ async function partnerDetail(type, r, box, after, pbs, start) {
           + table(L, [{ t: 'Mã phiếu', r: x => x.code ? `<b class="lnk">${esc(x.code)}</b>` : '' }, { t: 'Thời gian', r: x => x.t ? dt(x.t) : '' }, { t: 'Loại', r: kindOf },
             { t: 'Giá trị', n: 1, r: x => `<span class="${x.delta > 0 ? 'red' : 'green'}">${x.delta > 0 ? '+' : ''}${money(x.delta)}</span>` },
             { t: isK ? 'Dư nợ khách hàng' : 'Dư nợ cần trả', n: 1, r: x => `<b>${money(x.bal)}</b>` }], { empty: 'Chưa có công nợ' }).html
-          + `<p class="mute small">Giá trị dương: làm tăng nợ (${isK ? 'bán chưa thu đủ' : 'nhập chưa trả đủ'}); âm: làm giảm nợ (${isK ? 'thu nợ, khách trả hàng' : 'trả nợ, trả hàng nhập'}).</p>`;
+          + `<p class="mute small">Giá trị dương: làm tăng nợ (${isK ? 'bán chưa thu đủ' : 'nhập chưa trả đủ'}); âm: làm giảm nợ (${isK ? 'khách thanh toán, thu nợ, trả hàng' : 'trả nợ, trả hàng nhập'}).${isK ? ' Phiếu đổi hàng hiện 2 dòng: trả hàng (âm) và hóa đơn mới (dương); tiền khách trả thêm hoặc tiền trả lại khách hiện dòng riêng.' : ''}</p>`;
         $('#dxf', el).onclick = () => exportXlsx('cong-no-' + r.code, L.map(x => ({ 'Mã phiếu': x.code || '', 'Thời gian': x.t ? dt(x.t) : '', 'Loại': x.kind, 'Giá trị': x.delta, [isK ? 'Dư nợ khách hàng' : 'Dư nợ cần trả']: x.bal })));
         const ad = $('#dadj', el); if (ad) ad.onclick = () => debtAdjust(type, r, d.now, async () => { await (isK ? loadCustomers() : loadSuppliers()); const n = (isK ? S.customers : S.suppliers).find(x => x.id === r.id); if (n) Object.assign(r, n); after && after(); partnerDetail(type, r, box, after, pbs, 'debt'); });
-        $$('b.lnk', el).forEach(b => b.onclick = async () => { const code = b.textContent; if (/^PN/.test(code)) { const x = ok(await sb.from('bh_purchases').select('*').eq('code', code).maybeSingle()); if (x) purchaseDetail(x, null, after); return; } if (/^HD/.test(code)) { const x = ok(await sb.from('bh_invoices').select('id').eq('code', code).maybeSingle()); if (x) invoiceDetail(x.id, null, after); else toast('Không mở được chứng từ (có thể bạn chỉ được xem trong hôm nay)', true); } });
+        $$('b.lnk', el).forEach(b => b.onclick = async () => { const code = b.textContent; if (/^PN/.test(code)) { const x = ok(await sb.from('bh_purchases').select('*').eq('code', code).maybeSingle()); if (x) purchaseDetail(x, null, after); return; } if (/^TH/.test(code)) return openReturn(code); if (/^HD/.test(code)) { const x = ok(await sb.from('bh_invoices').select('id').eq('code', code).maybeSingle()); if (x) invoiceDetail(x.id, null, after); else toast('Không mở được chứng từ (có thể bạn chỉ được xem trong hôm nay)', true); } });
       }]] : [])
     ],
     actions: `${isK && r.phone ? `<a class="btn ol" href="https://zalo.me/${esc(String(r.phone).replace(/\D/g, ''))}" target="_blank" rel="noopener">Nhắn Zalo</a>` : ''}${isAdmin() ? '<button class="btn danger ghost" data-a="del">Xóa</button>' : ''}${can('quy') && r.debt > 0 ? `<button class="btn" data-a="pay">${isK ? 'Thanh toán (thu nợ)' : 'Thanh toán (trả nợ)'}</button>` : ''}${canEdit ? '<button class="btn pri" data-a="edit">Cập nhật</button>' : ''}`,

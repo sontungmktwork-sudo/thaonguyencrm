@@ -3,7 +3,7 @@ import {
   S, sb, ok, rpc, $, $$, esc, money, qtyF, parseMoney, parseQty, can, METHODS, nameOf, toast, fail, openModal, closeModal, modalHead, confirmBox,
   table, picker, ensure, loadProducts, loadCustomers, loadSuppliers, dt, exportXlsx, printHtml, receiptHtml, busy, badge, stBadge, icon,
   listPage, detailTabs, kvGrid, modalBox, TIME_FILTER, startOf, endOf, DST, OST, match, inTime, methodName,
-  qtyArrows, withOldDebt, moneyInputs, isAdmin
+  qtyArrows, withOldDebt, moneyInputs, isAdmin, range
 , qrUrl
 } from './core.js';
 import { addPrint, printReturn, printPurchaseReturn, printPurchase, printInvoiceA4, printDoc } from './print.js';
@@ -226,6 +226,8 @@ function returnForm(inv, items, after) {
 
 // ======================= TRẢ HÀNG =======================
 const TH = {};
+// Mở danh sách Trả hàng, lọc sẵn theo mã phiếu (bấm mã TH trong sổ nợ khách)
+export function openReturn(code) { const [f, t] = range('all'); Object.assign(TH, { q: code, rk: 'all', from: f, to: t }); closeModal(); location.hash = '#/trahang'; }
 export async function pageReturns(m) {
   listPage(m, { branch: true,
     title: 'Trả hàng', state: TH, placeholder: 'Theo mã phiếu trả, mã hóa đơn, khách hàng',
